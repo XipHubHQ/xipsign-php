@@ -185,6 +185,14 @@ final class WebhookTest extends TestCase
     {
         $key = str_repeat('k', 32);
         $secret = 'whsec_' . base64_encode($key);
+        $taken = json_decode(self::takenBody(), true, 512, JSON_THROW_ON_ERROR);
+        // The event as PHP writes it again is taken, so that each refusal below is its member's.
+        $body = json_encode($taken, JSON_THROW_ON_ERROR);
+        self::assertInstanceOf(
+            WebhookEvent::class,
+            XipSign::verifyWebhook($body, self::signedAt(time(), $key, $body), $secret),
+        );
+
         $changes = [
             'a time as a word' => static function (array &$event): void {
                 $event['created_at'] = 'tomorrow';
@@ -194,7 +202,7 @@ final class WebhookTest extends TestCase
             },
         ];
         foreach ($changes as $name => $change) {
-            $event = json_decode(self::takenBody(), true, 512, JSON_THROW_ON_ERROR);
+            $event = $taken;
             $change($event);
             $body = json_encode($event, JSON_THROW_ON_ERROR);
 
