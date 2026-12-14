@@ -3,8 +3,8 @@
 // The client: it starts only with a key a header can carry, sends its key to the API alone, through
 // no proxy over http, keeps it out of everything printed, follows no redirect, reads what the API
 // answers, refuses an answer that lacks a member or holds one of another type, and answers a
-// failure with one error, which keeps the API's refusal and the status and nothing else of an
-// answer. What the API checks of a request is left to the API.
+// failure with one error, which keeps the API's refusal, its headers among it, and the status, and
+// nothing else of an answer. What the API checks of a request is left to the API.
 
 declare(strict_types=1);
 
@@ -321,6 +321,17 @@ final class ClientTest extends TestCase
         self::assertSame('unauthorized', $failure->getRefusal()->getError()->getCode());
         self::assertSame(self::ID, $failure->getRefusal()->getError()->getRequestId());
         self::assertStringNotContainsString('example-key', (string) $failure . self::printed($failure));
+    }
+
+    public function testARefusalKeepsItsHeadersRetryAfterAmongThem(): void
+    {
+        $refusal = '{"error":{"code":"rate_limit_exceeded","message":"stand-in","request_id":"' . self::ID . '"}}';
+        $standIn = StandIn::answering(429, $refusal, ['Retry-After' => '30']);
+
+        $failure = self::failureOf(static fn () => $standIn->client()->getEnvelope(self::ID));
+
+        self::assertSame('rate_limit_exceeded', $failure->getRefusal()?->getError()->getCode());
+        self::assertSame(['30'], $failure->getResponseHeaders()['Retry-After']);
     }
 
     public function testWhatTheApiChecksIsLeftToTheApi(): void
