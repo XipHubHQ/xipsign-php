@@ -6,9 +6,10 @@
 # script cuts from what it wrote the debug switch, the credential settings, the asynchronous calls
 # and the reading of answers, puts the SDK's own reading and printing in their place, gives its
 # error the API's refusal, has its reader tell a member that came as null from one that didn't
-# come, cuts the checks the API makes itself (scripts/checks.php) and the comments that say nothing
-# of the SDK (scripts/comments.php), puts right what its comments say wrongly, and writes
-# ApiVersion.php from the document's info.version and server. Nothing it writes is edited by hand.
+# come and its serializer leave the arrays it is given as they are, cuts the checks the API makes
+# itself (scripts/checks.php) and the comments that say nothing of the SDK (scripts/comments.php),
+# puts right what its comments say wrongly, and writes ApiVersion.php from the document's
+# info.version and server. Nothing it writes is edited by hand.
 # The SDK's own files, XipSign.php and those it uses, are not the generator's, and it leaves them
 # as they are. It takes jq and php from the PATH, and the generator is openapi-generator-cli on the
 # PATH or, where OPENAPI_GENERATOR_JAR names one, that jar run by java. Nothing is fetched.
@@ -158,6 +159,42 @@ if ! awk '
     END { exit !(made == 1) }
   ' src/ObjectSerializer.php > "$work/cut.php"; then
   echo "openapi-generator reads a member that may be null another way: see how to tell one that didn't come." >&2
+  exit 1
+fi
+cat "$work/cut.php" > src/ObjectSerializer.php
+
+# The generator's serializer writes what it sends of each element of an array back into the array
+# it was given. Where a model gives it one, an element a variable refers to, as the one a loop by
+# reference leaves behind, is shared with the model's own array, so the write goes through to the
+# model, which then holds what was sent in place of its element. The serializer writes them into an
+# array of its own.
+if ! awk '
+    { line[NR] = $0 }
+    END {
+      old[1] = "        if (is_array($data)) {"
+      old[2] = "            foreach ($data as $property => $value) {"
+      old[3] = "                $data[$property] = self::sanitizeForSerialization($value);"
+      old[4] = "            }"
+      old[5] = "            return $data;"
+      old[6] = "        }"
+      for (i = 1; i <= NR; i++) {
+        same = 1
+        for (j = 1; j <= 6; j++) if (line[i + j - 1] != old[j]) same = 0
+        if (!same) { print line[i]; continue }
+        print old[1]
+        print "            $values = [];"
+        print old[2]
+        print "                $values[$property] = self::sanitizeForSerialization($value);"
+        print old[4]
+        print "            return $values;"
+        print old[6]
+        i += 5
+        made++
+      }
+      exit !(made == 1)
+    }
+  ' src/ObjectSerializer.php > "$work/cut.php"; then
+  echo "openapi-generator serializes an array another way: see how to leave the array it is given as it is." >&2
   exit 1
 fi
 cat "$work/cut.php" > src/ObjectSerializer.php

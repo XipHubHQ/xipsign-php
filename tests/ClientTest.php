@@ -6,7 +6,8 @@
 // failure with one error, which keeps the API's refusal, its headers among it, and the status, and
 // nothing else of an answer. A model reaches each of its members by its name, as an offset or as a
 // property, a member by reference, so that a write into it lands, and refuses any other name, which
-// no request could carry, before anything is sent; what the API checks of a request is left to the
+// no request could carry, before anything is sent; a send or a print leaves each element of a
+// model's arrays as it was, whatever refers to it; what the API checks of a request is left to the
 // API.
 
 declare(strict_types=1);
@@ -638,6 +639,77 @@ final class ClientTest extends TestCase
             self::assertTrue(property_exists(self::sent($standIn, 0)->fields[0], 'value'), $way);
             self::assertNull(self::sent($standIn, 0)->fields[0]->value, $way);
             self::assertFalse(property_exists(self::sent($standIn, 1)->fields[0], 'value'), $way);
+        }
+    }
+
+    public function testASendOrAPrintLeavesEachElementOfAModelAsItWasWhateverRefersToIt(): void
+    {
+        // A variable may refer to an element of a model's array: the one a loop by reference leaves
+        // behind, one taken by reference, or one of an array given to a setter. A send, json_encode
+        // and echo read the element and leave it, and what refers to it, as they were. Each way
+        // returns what refers to the element, so that it lives on past the way.
+        $refer = [
+            'a loop by reference, as an offset' => static function (Model\CreateEnvelope $body): array {
+                foreach ($body['recipients'] as &$recipient) {
+                }
+
+                return [&$recipient];
+            },
+            'a loop by reference, as a property' => static function (Model\CreateEnvelope $body): array {
+                foreach ($body->recipients as &$recipient) {
+                }
+
+                return [&$recipient];
+            },
+            'a reference, as an offset' => static function (Model\CreateEnvelope $body): array {
+                $recipient = &$body['recipients'][0];
+
+                return [&$recipient];
+            },
+            'a reference, as a property' => static function (Model\CreateEnvelope $body): array {
+                $recipient = &$body->recipients[0];
+
+                return [&$recipient];
+            },
+            'a setter, given an array with a reference' => static function (Model\CreateEnvelope $body): array {
+                $recipients = $body->getRecipients();
+                $recipient = &$recipients[0];
+                $body->setRecipients($recipients);
+
+                return [&$recipient];
+            },
+        ];
+        $reads = [
+            'a send' => static function (Model\CreateEnvelope $body): string {
+                $standIn = StandIn::answering(201, self::example('createEnvelope'));
+                $standIn->client()->createEnvelope('referred', $body);
+
+                return (string) $standIn->requests[0]->getBody();
+            },
+            'json_encode' => static fn (Model\CreateEnvelope $body): string => json_encode($body, JSON_THROW_ON_ERROR),
+            'echo' => static function (Model\CreateEnvelope $body): string {
+                ob_start();
+                echo $body;
+
+                return (string) ob_get_clean();
+            },
+        ];
+
+        foreach ($refer as $way => $referTo) {
+            foreach ($reads as $use => $read) {
+                $at = "$way, then $use";
+                $body = self::bodyOf('createEnvelope', Model\CreateEnvelope::class);
+                $held = $referTo($body);
+
+                $written = json_decode($read($body), false, 512, JSON_THROW_ON_ERROR);
+
+                self::assertSame('jordan.reyes@example.com', $written->recipients[0]->email, $at);
+                $recipients = ['the element' => $body->getRecipients()[0], 'what refers to it' => $held[0]];
+                foreach ($recipients as $which => $recipient) {
+                    self::assertInstanceOf(Model\CreateEnvelopeRecipientsInner::class, $recipient, "$at: $which");
+                    self::assertSame('jordan.reyes@example.com', $recipient->getEmail(), "$at: $which");
+                }
+            }
         }
     }
 

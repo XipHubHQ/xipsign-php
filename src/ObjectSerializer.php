@@ -45,10 +45,11 @@ class ObjectSerializer
         }
 
         if (is_array($data)) {
+            $values = [];
             foreach ($data as $property => $value) {
-                $data[$property] = self::sanitizeForSerialization($value);
+                $values[$property] = self::sanitizeForSerialization($value);
             }
-            return $data;
+            return $values;
         }
 
         if (is_object($data)) {
