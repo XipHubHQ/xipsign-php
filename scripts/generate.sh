@@ -1,16 +1,17 @@
 #!/bin/sh
 # Makes the SDK from openapi.json, the API's document: scripts/sdk-document.jq writes the document
 # it is generated from, openapi-generator 7.17.0 generates the client from that with
-# openapi-generator.yaml, and this script cuts from what it wrote the debug switch, the credential
-# settings, the asynchronous calls and the reading of answers, puts the SDK's own reading and
-# printing in their place, gives its error the API's refusal, has its reader tell a member that came
-# as null from one that didn't come, cuts the checks the API makes itself (scripts/checks.php) and
-# the comments that say nothing of the SDK (scripts/comments.php), puts
-# right what its comments say wrongly, and writes ApiVersion.php from the document's info.version
-# and server. Nothing it writes is edited by hand. The SDK's own files, XipSign.php and those it
-# uses, are not the generator's, and it leaves them as they are. It takes jq and php from the PATH,
-# and the generator is openapi-generator-cli on the PATH or, where OPENAPI_GENERATOR_JAR names one,
-# that jar run by java. Nothing is fetched.
+# openapi-generator.yaml and, from templates/, its model template changed so that a model refuses a
+# name that is none of its members, and this script cuts from what it wrote the debug switch, the
+# credential settings, the asynchronous calls and the reading of answers, puts the SDK's own reading
+# and printing in their place, gives its error the API's refusal, has its reader tell a member that
+# came as null from one that didn't come, cuts the checks the API makes itself (scripts/checks.php)
+# and the comments that say nothing of the SDK (scripts/comments.php), puts right what its comments
+# say wrongly, and writes ApiVersion.php from the document's info.version and server. Nothing it
+# writes is edited by hand. The SDK's own files, XipSign.php and those it uses, are not the
+# generator's, and it leaves them as they are. It takes jq and php from the PATH, and the generator
+# is openapi-generator-cli on the PATH or, where OPENAPI_GENERATOR_JAR names one, that jar run by
+# java. Nothing is fetched.
 set -eu
 cd "$(dirname "$0")/.."
 
@@ -55,7 +56,7 @@ if [ -f .openapi-generator/FILES ]; then
 fi
 rm -f src/ApiVersion.php
 
-generator generate -g php -i "$work/openapi.json" -o . -c openapi-generator.yaml
+generator generate -g php -i "$work/openapi.json" -o . -c openapi-generator.yaml -t templates
 
 api=src/Api/XipSignApi.php
 configuration=src/Configuration.php

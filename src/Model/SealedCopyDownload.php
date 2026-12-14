@@ -235,6 +235,9 @@ class SealedCopyDownload implements ModelInterface, ArrayAccess, \JsonSerializab
      */
     public function __construct(?array $data = null)
     {
+        foreach (array_keys($data ?? []) as $name) {
+            self::member($name);
+        }
         $this->setIfExists('sizeBytes', $data ?? [], null);
         $this->setIfExists('sha256', $data ?? [], null);
         $this->setIfExists('sealedAt', $data ?? [], null);
@@ -258,6 +261,21 @@ class SealedCopyDownload implements ModelInterface, ArrayAccess, \JsonSerializab
         }
 
         $this->container[$variableName] = $fields[$variableName] ?? $defaultValue;
+    }
+
+    /**
+     * Throws where a name isn't one of the model's members: a value written by it would be left out
+     * of the request with no word.
+     */
+    private static function member(mixed $name): void
+    {
+        if (!is_string($name) || !array_key_exists($name, static::openAPITypes())) {
+            throw new \InvalidArgumentException(sprintf(
+                \XipHub\XipSign\Sdk\Messages::MEMBER_UNKNOWN,
+                is_string($name) || is_int($name) ? $name : get_debug_type($name),
+                'SealedCopyDownload'
+            ));
+        }
     }
 
     /**
@@ -443,16 +461,22 @@ class SealedCopyDownload implements ModelInterface, ArrayAccess, \JsonSerializab
     /**
      * Sets value based on offset.
      *
-     * @param int|null $offset
-     * @param mixed    $value  Value to be set
+     * @param string $offset
+     * @param mixed  $value  Value to be set
      */
     public function offsetSet($offset, $value): void
     {
-        if (is_null($offset)) {
-            $this->container[] = $value;
-        } else {
-            $this->container[$offset] = $value;
-        }
+        self::member($offset);
+        $this->container[$offset] = $value;
+    }
+
+    /**
+     * Sets a member by its name, as its setter does.
+     */
+    public function __set(string $name, mixed $value): void
+    {
+        self::member($name);
+        $this->{static::setters()[$name]}($value);
     }
 
     /**

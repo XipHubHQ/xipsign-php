@@ -4,7 +4,8 @@
 // no proxy over http, keeps it out of everything printed, follows no redirect, reads what the API
 // answers, refuses an answer that lacks a member or holds one of another type, and answers a
 // failure with one error, which keeps the API's refusal, its headers among it, and the status, and
-// nothing else of an answer. What the API checks of a request is left to the API.
+// nothing else of an answer. A model refuses a name that is none of its members, which no request
+// could carry, before anything is sent; what the API checks of a request is left to the API.
 
 declare(strict_types=1);
 
@@ -373,6 +374,89 @@ final class ClientTest extends TestCase
         self::assertSame('state=archived&limit=0', $standIn->requests[1]->getUri()->getQuery());
     }
 
+    public function testANameThatIsNoneOfTheModelsMembersIsRefusedBeforeAnythingIsSent(): void
+    {
+        // A value written by a name the model doesn't hold would be left out of the request with no
+        // word: by the constructor's array, as an offset or as a property, the body and each model it
+        // holds refuse the name, naming it. The API's own name for a member is none of the model's,
+        // as `expires_at` is for `expiresAt`.
+        $writes = [
+            ['routng', 'CreateEnvelope', static fn (Model\CreateEnvelope $body) => new Model\CreateEnvelope([
+                'title' => $body->getTitle(),
+                'routng' => 'at_once',
+            ])],
+            ['expires_at', 'CreateEnvelope', static fn (Model\CreateEnvelope $body) => new Model\CreateEnvelope([
+                'title' => $body->getTitle(),
+                'expires_at' => new \DateTime('+30 days'),
+            ])],
+            ['feilds', 'CreateEnvelope', static function (Model\CreateEnvelope $body): Model\CreateEnvelope {
+                $body['feilds'] = $body->getFields();
+
+                return $body;
+            }],
+            ['null', 'CreateEnvelope', static function (Model\CreateEnvelope $body): Model\CreateEnvelope {
+                $body[] = 'at_once';
+
+                return $body;
+            }],
+            ['routng', 'CreateEnvelope', static function (Model\CreateEnvelope $body): Model\CreateEnvelope {
+                $body->routng = 'at_once';
+
+                return $body;
+            }],
+            ['emial', 'CreateEnvelopeRecipientsInner', static fn (Model\CreateEnvelope $body) => $body->setRecipients([
+                new Model\CreateEnvelopeRecipientsInner(['name' => 'Jordan Reyes', 'emial' => 'jordan.reyes@example.com']),
+            ])],
+            ['emial', 'CreateEnvelopeRecipientsInner', static function (Model\CreateEnvelope $body): Model\CreateEnvelope {
+                $recipient = $body->getRecipients()[0];
+                $recipient['emial'] = 'jordan.reyes@example.com';
+
+                return $body;
+            }],
+            ['emial', 'CreateEnvelopeRecipientsInner', static function (Model\CreateEnvelope $body): Model\CreateEnvelope {
+                $recipient = $body->getRecipients()[0];
+                $recipient->emial = 'jordan.reyes@example.com';
+
+                return $body;
+            }],
+        ];
+
+        foreach ($writes as $at => [$name, $model, $write]) {
+            $standIn = StandIn::answering(201, self::example('createEnvelope'));
+            $client = $standIn->client();
+            try {
+                $client->createEnvelope("member-$at", $write(self::bodyOf('createEnvelope', Model\CreateEnvelope::class)));
+                self::fail("$model took `$name`.");
+            } catch (\InvalidArgumentException $refused) {
+                self::assertSame(sprintf(Messages::MEMBER_UNKNOWN, $name, $model), $refused->getMessage(), (string) $at);
+            }
+
+            self::assertSame([], $standIn->requests, (string) $at);
+        }
+    }
+
+    public function testAMemberWrittenByItsNameAsAnOffsetOrAPropertyIsSent(): void
+    {
+        $writes = [
+            'offset' => static function (Model\CreateEnvelope $body): void {
+                $body['routing'] = 'at_once';
+            },
+            'property' => static function (Model\CreateEnvelope $body): void {
+                $body->routing = 'at_once';
+            },
+        ];
+
+        foreach ($writes as $way => $write) {
+            $standIn = StandIn::answering(201, self::example('createEnvelope'));
+            $body = self::bodyOf('createEnvelope', Model\CreateEnvelope::class);
+            $write($body);
+
+            $standIn->client()->createEnvelope("routing-$way", $body);
+
+            self::assertSame('at_once', self::sent($standIn, 0)->routing, $way);
+        }
+    }
+
     public function testAnAnswerThatIsNoRefusalLeavesNothingButItsStatus(): void
     {
         $bodies = [
@@ -458,10 +542,12 @@ final class ClientTest extends TestCase
     public function testAnAnswerThatGainsAMemberAndAValueIsRead(): void
     {
         // An answer the API gives after the SDK was made may hold a member, or a value of a set, the
-        // SDK has never seen. Here the envelope gains `starred`, and its status is one the SDK doesn't
-        // know.
+        // SDK has never seen, and its models read past such a member: a model refuses a name only
+        // where it is written. Here the envelope gains `starred`, and its recipient `locale`, and its
+        // status is one the SDK doesn't know.
         $gained = self::with(self::example('getEnvelope'), static function (array &$members): void {
             $members['starred'] = true;
+            $members['recipients'][0]['locale'] = 'en-US';
             $members['status'] = 'archived';
         });
         $standIn = StandIn::answering(200, $gained);
@@ -469,6 +555,7 @@ final class ClientTest extends TestCase
         $envelope = $standIn->client()->getEnvelope(self::ID);
 
         self::assertSame('archived', $envelope->getStatus());
+        self::assertSame('jordan.reyes@example.com', $envelope->getRecipients()[0]->getEmail());
     }
 
     public function testASizePast32BitsIsRead(): void

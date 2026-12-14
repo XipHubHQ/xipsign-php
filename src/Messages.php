@@ -18,6 +18,9 @@ final class Messages
     /** The client's, where its base URL is neither https nor http on localhost: the key would go in the clear. */
     public const NOT_HTTPS = '$baseUrl needs an https address.';
 
+    /** A model's, where a value is written by a name that is none of its members: the name, then the model. */
+    public const MEMBER_UNKNOWN = "`%s` isn't a member of %s.";
+
     /** A call's, where its answer can't be read as the API's. */
     public const ANSWER_UNREADABLE = "The answer couldn't be read.";
 

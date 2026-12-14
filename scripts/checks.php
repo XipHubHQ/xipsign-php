@@ -4,15 +4,17 @@ declare(strict_types=1);
 
 // Cuts from what openapi-generator writes its checks of what a call is given and of what a model
 // holds, which the API makes itself and answers in its own words: a limit, a pattern, an
-// enum, and a missing body, header or member. Two checks stay. A call refuses, in the SDK's words, a
-// path's id whose segment would be empty, "." or "..", which would ask another route, curl squashing
-// a dot segment as it sends; and a model's list of what is wrong with it keeps its required members
-// alone, which Answer.php holds every answer to. A required member whose schema holds null is one
-// that must come, as null or a value: the generator's check refuses its null, which the API sends,
-// so it is written to refuse the member only where it didn't come, which ObjectSerializer.php tells
-// as scripts/generate.sh has it; and what the model interface and each model say the two methods do
-// is what they now do. scripts/generate.sh runs this over the class of calls, the model interface
-// and the models:
+// enum, and a missing body, header or member. Three checks stay. A call refuses, in the SDK's words,
+// a path's id whose segment would be empty, "." or "..", which would ask another route, curl
+// squashing a dot segment as it sends; a model refuses, in the SDK's words, a name that is none of
+// its members, as templates/model_generic.mustache has it, since a value written by it would be left
+// out of the request with no word; and a model's list of what is wrong with it keeps its required
+// members alone, which Answer.php holds every answer to. A required member whose schema holds null
+// is one that must come, as null or a value: the generator's check refuses its null, which the API
+// sends, so it is written to refuse the member only where it didn't come, which ObjectSerializer.php
+// tells as scripts/generate.sh has it; and what the model interface and each model say the two
+// methods do is what they now do. scripts/generate.sh runs this over the class of calls, the model
+// interface and the models:
 //
 //     php scripts/checks.php <placeholders> <nullable> <api> <interface> <model>...
 //
@@ -182,7 +184,15 @@ function model(string $text, string $model, array &$cut, array &$missing): strin
         $text = preg_replace($pattern, '', $text, -1, $count);
         $cut[$name] += $count;
     }
-    if (str_contains($text, 'InvalidArgumentException') || str_contains($text, 'AllowableValues();')) {
+    // A name that is none of the model's members stays refused, in the SDK's words, by the member()
+    // templates/model_generic.mustache writes: a value written by it would be left out of the request
+    // with no word.
+    $member = '~^            throw new \\\\InvalidArgumentException\(sprintf\(\n'
+        . '                \\\\[\w\\\\]+\\\\Messages::MEMBER_UNKNOWN,\n~m';
+    if (preg_match_all($member, $text) !== 1) {
+        fail("$model doesn't refuse a name that is none of its members as templates/model_generic.mustache does: see how the generator wrote it.");
+    }
+    if (substr_count($text, 'InvalidArgumentException') !== 1 || str_contains($text, 'AllowableValues();')) {
         fail("$model still checks a value in a way this script doesn't know: see how to cut it.");
     }
     $nullables = '~^    protected static array \$openAPINullables = \[\n((?:        \'\w+\' => (?:true|false),?\n)*)    \];\n~m';

@@ -1,7 +1,7 @@
 # openapi-generator 7.17.0's settings for the SDK, which scripts/generate.sh passes it with the
-# document scripts/sdk-document.jq writes. The client is Guzzle 7's. What Composer publishes, the
-# package's name, its license and its support links, is composer.json's alone: the generator writes
-# those only into files the repository doesn't keep.
+# document scripts/sdk-document.jq writes and the template in templates/. The client is Guzzle 7's.
+# What Composer publishes, the package's name, its license and its support links, is
+# composer.json's alone: the generator writes those only into files the repository doesn't keep.
 library: guzzle
 # The SDK's version, which the generator writes into the user agent each request names.
 # scripts/gates.sh holds httpUserAgent to it, so each release names it in both, and its tag.
