@@ -6,9 +6,11 @@ declare(strict_types=1);
 // holds, which the API makes itself and answers in its own words: a limit, a pattern, an
 // enum, and a missing body, header or member. Three checks stay. A call refuses, in the SDK's words,
 // a path's id whose segment would be empty, "." or "..", which would ask another route, curl
-// squashing a dot segment as it sends; a model refuses, in the SDK's words, a name that is none of
-// its members, as templates/model_generic.mustache has it, since a value written by it would be left
-// out of the request with no word; and a model's list of what is wrong with it keeps its required
+// squashing a dot segment as it sends; a model reaches each of its members by its name, by its
+// constructor's array, as an offset and as a property, a member by reference, and refuses, in the
+// SDK's words, a name that is none of them, as templates/model_generic.mustache has it, since a value
+// given or written into by it would be left out of the request, and a read or an unset by it would
+// reach no member, with no word; and a model's list of what is wrong with it keeps its required
 // members alone, which Answer.php holds every answer to. A required member whose schema holds null
 // is one that must come, as null or a value: the generator's check refuses its null, which the API
 // sends, so it is written to refuse the member only where it didn't come, which ObjectSerializer.php
@@ -185,12 +187,38 @@ function model(string $text, string $model, array &$cut, array &$missing): strin
         $cut[$name] += $count;
     }
     // A name that is none of the model's members stays refused, in the SDK's words, by the member()
-    // templates/model_generic.mustache writes: a value written by it would be left out of the request
-    // with no word.
+    // templates/model_generic.mustache writes, and each way a caller reaches a member by its name
+    // stays as that template writes it: its constructor's array, each offset and each property, a
+    // member by reference. A value given or written into by such a name would be left out of the
+    // request, and a read or an unset by it would reach no member, with no word.
     $member = '~^            throw new \\\\InvalidArgumentException\(sprintf\(\n'
         . '                \\\\[\w\\\\]+\\\\Messages::MEMBER_UNKNOWN,\n~m';
     if (preg_match_all($member, $text) !== 1) {
         fail("$model doesn't refuse a name that is none of its members as templates/model_generic.mustache does: see how the generator wrote it.");
+    }
+    $ways = [
+        "        foreach (array_keys(\$data ?? []) as \$name) {\n            self::member(\$name);\n        }\n",
+        "    private static function isMember(mixed \$name): bool\n    {\n"
+            . "        return is_string(\$name) && array_key_exists(\$name, static::openAPITypes());\n    }\n",
+        "        if (!self::isMember(\$name)) {\n            throw new \\InvalidArgumentException(sprintf(\n",
+        "    public function offsetExists(mixed \$offset): bool\n    {\n"
+            . "        return self::isMember(\$offset) && isset(\$this->container[\$offset]);\n    }\n",
+        "    #[\\ReturnTypeWillChange]\n    public function &offsetGet(mixed \$offset)\n    {\n"
+            . "        self::member(\$offset);\n\n        return \$this->container[\$offset];\n    }\n",
+        "    public function offsetSet(\$offset, \$value): void\n    {\n"
+            . "        self::member(\$offset);\n        \$this->{static::setters()[\$offset]}(\$value);\n    }\n",
+        "    public function offsetUnset(mixed \$offset): void\n    {\n        self::member(\$offset);\n",
+        "        unset(\$this->container[\$offset]);\n        \$this->container[\$offset] = null;\n"
+            . "        \$this->openAPINullablesSetToNull = array_diff(\$this->openAPINullablesSetToNull, [\$offset]);\n    }\n",
+        "    public function &__get(string \$name): mixed\n    {\n        return \$this->offsetGet(\$name);\n    }\n",
+        "    public function __set(string \$name, mixed \$value): void\n    {\n        \$this->offsetSet(\$name, \$value);\n    }\n",
+        "    public function __isset(string \$name): bool\n    {\n        return \$this->offsetExists(\$name);\n    }\n",
+        "    public function __unset(string \$name): void\n    {\n        \$this->offsetUnset(\$name);\n    }\n",
+    ];
+    foreach ($ways as $way) {
+        if (substr_count($text, $way) !== 1) {
+            fail("$model doesn't reach its members by their names as templates/model_generic.mustache does: see how the generator wrote it.");
+        }
     }
     if (substr_count($text, 'InvalidArgumentException') !== 1 || str_contains($text, 'AllowableValues();')) {
         fail("$model still checks a value in a way this script doesn't know: see how to cut it.");

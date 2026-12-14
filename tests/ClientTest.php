@@ -4,8 +4,10 @@
 // no proxy over http, keeps it out of everything printed, follows no redirect, reads what the API
 // answers, refuses an answer that lacks a member or holds one of another type, and answers a
 // failure with one error, which keeps the API's refusal, its headers among it, and the status, and
-// nothing else of an answer. A model refuses a name that is none of its members, which no request
-// could carry, before anything is sent; what the API checks of a request is left to the API.
+// nothing else of an answer. A model reaches each of its members by its name, as an offset or as a
+// property, a member by reference, so that a write into it lands, and refuses any other name, which
+// no request could carry, before anything is sent; what the API checks of a request is left to the
+// API.
 
 declare(strict_types=1);
 
@@ -376,11 +378,12 @@ final class ClientTest extends TestCase
 
     public function testANameThatIsNoneOfTheModelsMembersIsRefusedBeforeAnythingIsSent(): void
     {
-        // A value written by a name the model doesn't hold would be left out of the request with no
-        // word: by the constructor's array, as an offset or as a property, the body and each model it
-        // holds refuse the name, naming it. The API's own name for a member is none of the model's,
-        // as `expires_at` is for `expiresAt`.
-        $writes = [
+        // A name the model doesn't hold reaches none of its members: a value given or written into by
+        // it would be left out of the request, and a read or an unset by it would reach nothing, with
+        // no word. By the constructor's array, as an offset or as a property, the body and each model
+        // it holds refuse the name, naming it, however it is used. The API's own name for a member is
+        // none of the model's, as `expires_at` is for `expiresAt`.
+        $ways = [
             ['routng', 'CreateEnvelope', static fn (Model\CreateEnvelope $body) => new Model\CreateEnvelope([
                 'title' => $body->getTitle(),
                 'routng' => 'at_once',
@@ -419,13 +422,55 @@ final class ClientTest extends TestCase
 
                 return $body;
             }],
+            ['titel', 'CreateEnvelope', static fn (Model\CreateEnvelope $body) => $body->setTitle($body['titel'])],
+            ['titel', 'CreateEnvelope', static fn (Model\CreateEnvelope $body) => $body->setTitle($body->titel)],
+            ['feilds', 'CreateEnvelope', static function (Model\CreateEnvelope $body): Model\CreateEnvelope {
+                $body['feilds'][] = $body->getFields()[0];
+
+                return $body;
+            }],
+            ['feilds', 'CreateEnvelope', static function (Model\CreateEnvelope $body): Model\CreateEnvelope {
+                $body->feilds[] = $body->getFields()[0];
+
+                return $body;
+            }],
+            ['doucments', 'CreateEnvelope', static function (Model\CreateEnvelope $body): Model\CreateEnvelope {
+                $body['doucments'][0]['name'] = 'Closing agreement, signed.pdf';
+
+                return $body;
+            }],
+            ['doucments', 'CreateEnvelope', static function (Model\CreateEnvelope $body): Model\CreateEnvelope {
+                $body->doucments[0]['name'] = 'Closing agreement, signed.pdf';
+
+                return $body;
+            }],
+            ['nmae', 'CreateEnvelopeDocumentsInner', static function (Model\CreateEnvelope $body): Model\CreateEnvelope {
+                $body['documents'][0]['nmae'] = 'Closing agreement, signed.pdf';
+
+                return $body;
+            }],
+            ['nmae', 'CreateEnvelopeDocumentsInner', static function (Model\CreateEnvelope $body): Model\CreateEnvelope {
+                $body->documents[0]->nmae = 'Closing agreement, signed.pdf';
+
+                return $body;
+            }],
+            ['routng', 'CreateEnvelope', static function (Model\CreateEnvelope $body): Model\CreateEnvelope {
+                unset($body['routng']);
+
+                return $body;
+            }],
+            ['routng', 'CreateEnvelope', static function (Model\CreateEnvelope $body): Model\CreateEnvelope {
+                unset($body->routng);
+
+                return $body;
+            }],
         ];
 
-        foreach ($writes as $at => [$name, $model, $write]) {
+        foreach ($ways as $at => [$name, $model, $use]) {
             $standIn = StandIn::answering(201, self::example('createEnvelope'));
             $client = $standIn->client();
             try {
-                $client->createEnvelope("member-$at", $write(self::bodyOf('createEnvelope', Model\CreateEnvelope::class)));
+                $client->createEnvelope("member-$at", $use(self::bodyOf('createEnvelope', Model\CreateEnvelope::class)));
                 self::fail("$model took `$name`.");
             } catch (\InvalidArgumentException $refused) {
                 self::assertSame(sprintf(Messages::MEMBER_UNKNOWN, $name, $model), $refused->getMessage(), (string) $at);
@@ -435,25 +480,164 @@ final class ClientTest extends TestCase
         }
     }
 
-    public function testAMemberWrittenByItsNameAsAnOffsetOrAPropertyIsSent(): void
+    public function testAMemberWrittenOrWrittenIntoByItsNameAsAnOffsetOrAPropertyIsSent(): void
     {
+        // A member comes by reference, so that a write into it lands in the model: an append, an
+        // element, or an element's member.
+        $sam = static fn (): Model\CreateEnvelopeRecipientsInner => new Model\CreateEnvelopeRecipientsInner([
+            'name' => 'Sam Okafor',
+            'email' => 'sam.okafor@example.com',
+        ]);
+        $lease = static fn (): Model\CreateEnvelopeDocumentsInner => new Model\CreateEnvelopeDocumentsInner([
+            'name' => 'Lease.pdf',
+            'contentType' => 'application/pdf',
+            'contentBase64' => 'JVBERi0xLjcK',
+        ]);
         $writes = [
-            'offset' => static function (Model\CreateEnvelope $body): void {
+            'a member as an offset' => [static function (Model\CreateEnvelope $body): void {
                 $body['routing'] = 'at_once';
-            },
-            'property' => static function (Model\CreateEnvelope $body): void {
+            }, ['routing'], 'at_once'],
+            'a member as a property' => [static function (Model\CreateEnvelope $body): void {
                 $body->routing = 'at_once';
-            },
+            }, ['routing'], 'at_once'],
+            'an append as an offset' => [static function (Model\CreateEnvelope $body) use ($sam): void {
+                $body['recipients'][] = $sam();
+            }, ['recipients', 1, 'email'], 'sam.okafor@example.com'],
+            'an append as a property' => [static function (Model\CreateEnvelope $body) use ($sam): void {
+                $body->recipients[] = $sam();
+            }, ['recipients', 1, 'email'], 'sam.okafor@example.com'],
+            'an element as an offset' => [static function (Model\CreateEnvelope $body) use ($lease): void {
+                $body['documents'][0] = $lease();
+            }, ['documents', 0, 'name'], 'Lease.pdf'],
+            'an element as a property' => [static function (Model\CreateEnvelope $body) use ($lease): void {
+                $body->documents[0] = $lease();
+            }, ['documents', 0, 'name'], 'Lease.pdf'],
+            "an element's member as an offset" => [static function (Model\CreateEnvelope $body): void {
+                $body['documents'][0]['name'] = 'Closing agreement, signed.pdf';
+            }, ['documents', 0, 'name'], 'Closing agreement, signed.pdf'],
+            "an element's member as a property" => [static function (Model\CreateEnvelope $body): void {
+                $body->documents[0]['name'] = 'Closing agreement, signed.pdf';
+            }, ['documents', 0, 'name'], 'Closing agreement, signed.pdf'],
         ];
 
-        foreach ($writes as $way => $write) {
+        foreach ($writes as $way => [$write, $path, $value]) {
             $standIn = StandIn::answering(201, self::example('createEnvelope'));
             $body = self::bodyOf('createEnvelope', Model\CreateEnvelope::class);
             $write($body);
 
-            $standIn->client()->createEnvelope("routing-$way", $body);
+            $standIn->client()->createEnvelope("member-$way", $body);
 
-            self::assertSame('at_once', self::sent($standIn, 0)->routing, $way);
+            $sent = self::sent($standIn, 0);
+            foreach ($path as $step) {
+                $sent = is_int($step) ? $sent[$step] : $sent->$step;
+            }
+            self::assertSame($value, $sent, $way);
+        }
+    }
+
+    public function testAMemberIsReadAndAskedAfterByItsNameAndNoOtherNameIsSet(): void
+    {
+        // A member is read by its name, as an offset or as a property, as its getter reads it, and
+        // isset() and empty() answer for it as for an array's element, set or unset either way; a
+        // name that is none of the members is never set, and asking after it refuses nothing.
+        $body = self::bodyOf('createEnvelope', Model\CreateEnvelope::class);
+
+        self::assertSame('in_order', $body['routing']);
+        self::assertSame('in_order', $body->routing);
+        self::assertTrue(isset($body['routing']));
+        self::assertTrue(isset($body->routing));
+        self::assertFalse(empty($body['routing']));
+        self::assertFalse(empty($body->routing));
+        self::assertTrue(isset($body['documents'][0]['name']));
+        self::assertTrue(isset($body->documents[0]['name']));
+        self::assertFalse(isset($body['routng']));
+        self::assertFalse(isset($body->routng));
+        self::assertTrue(empty($body['routng']));
+        self::assertTrue(empty($body->routng));
+        self::assertSame('at_once', $body['routng'] ?? 'at_once');
+        self::assertSame('at_once', $body->routng ?? 'at_once');
+
+        $unsets = [
+            'as an offset' => static function (Model\CreateEnvelope $body): void {
+                unset($body['routing']);
+            },
+            'as a property' => static function (Model\CreateEnvelope $body): void {
+                unset($body->routing);
+            },
+        ];
+
+        foreach ($unsets as $way => $unset) {
+            $body = self::bodyOf('createEnvelope', Model\CreateEnvelope::class);
+            $unset($body);
+
+            self::assertNull($body['routing'], $way);
+            self::assertNull($body->routing, $way);
+            self::assertFalse(isset($body['routing']), $way);
+            self::assertFalse(isset($body->routing), $way);
+            self::assertTrue(empty($body['routing']), $way);
+            self::assertTrue(empty($body->routing), $way);
+        }
+    }
+
+    public function testAMemberUnsetByItsNameAsAnOffsetOrAPropertyIsLeftOutOfTheRequest(): void
+    {
+        $unsets = [
+            'as an offset' => static function (Model\CreateEnvelope $body): void {
+                unset($body['routing']);
+            },
+            'as a property' => static function (Model\CreateEnvelope $body): void {
+                unset($body->routing);
+            },
+        ];
+
+        foreach ($unsets as $way => $unset) {
+            $standIn = StandIn::answering(201, self::example('createEnvelope'));
+            $body = self::bodyOf('createEnvelope', Model\CreateEnvelope::class);
+            $unset($body);
+
+            $standIn->client()->createEnvelope("unset-$way", $body);
+
+            self::assertFalse(property_exists(self::sent($standIn, 0), 'routing'), $way);
+            self::assertNull($body->getRouting(), $way);
+        }
+    }
+
+    public function testANullWrittenToAMemberThatMayBeNullIsSentUntilTheMemberIsUnset(): void
+    {
+        // As its setter and the constructor's array do, an offset and a property send a null written
+        // to a member that may be null; unset, the member is left out of the request.
+        $ways = [
+            'as an offset' => [
+                static function (Model\CreateEnvelopeFieldsInner $field): void {
+                    $field['value'] = null;
+                },
+                static function (Model\CreateEnvelopeFieldsInner $field): void {
+                    unset($field['value']);
+                },
+            ],
+            'as a property' => [
+                static function (Model\CreateEnvelopeFieldsInner $field): void {
+                    $field->value = null;
+                },
+                static function (Model\CreateEnvelopeFieldsInner $field): void {
+                    unset($field->value);
+                },
+            ],
+        ];
+
+        foreach ($ways as $way => [$write, $unset]) {
+            $standIn = StandIn::answering(201, self::example('createEnvelope'));
+            $client = $standIn->client();
+            $body = self::bodyOf('createEnvelope', Model\CreateEnvelope::class);
+
+            $write($body->getFields()[0]);
+            $client->createEnvelope("null-$way", $body);
+            $unset($body->getFields()[0]);
+            $client->createEnvelope("unset-$way", $body);
+
+            self::assertTrue(property_exists(self::sent($standIn, 0)->fields[0], 'value'), $way);
+            self::assertNull(self::sent($standIn, 0)->fields[0]->value, $way);
+            self::assertFalse(property_exists(self::sent($standIn, 1)->fields[0], 'value'), $way);
         }
     }
 
@@ -543,8 +727,8 @@ final class ClientTest extends TestCase
     {
         // An answer the API gives after the SDK was made may hold a member, or a value of a set, the
         // SDK has never seen, and its models read past such a member: a model refuses a name only
-        // where it is written. Here the envelope gains `starred`, and its recipient `locale`, and its
-        // status is one the SDK doesn't know.
+        // where a caller uses it, and asked after, such a name is not set. Here the envelope gains
+        // `starred`, and its recipient `locale`, and its status is one the SDK doesn't know.
         $gained = self::with(self::example('getEnvelope'), static function (array &$members): void {
             $members['starred'] = true;
             $members['recipients'][0]['locale'] = 'en-US';
@@ -555,7 +739,12 @@ final class ClientTest extends TestCase
         $envelope = $standIn->client()->getEnvelope(self::ID);
 
         self::assertSame('archived', $envelope->getStatus());
+        self::assertSame('archived', $envelope['status']);
         self::assertSame('jordan.reyes@example.com', $envelope->getRecipients()[0]->getEmail());
+        self::assertSame('jordan.reyes@example.com', $envelope['recipients'][0]['email']);
+        self::assertSame('jordan.reyes@example.com', $envelope->recipients[0]->email);
+        self::assertFalse(isset($envelope['starred']));
+        self::assertFalse(isset($envelope->recipients[0]->locale));
     }
 
     public function testASizePast32BitsIsRead(): void

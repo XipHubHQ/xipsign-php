@@ -262,12 +262,20 @@ class EnvelopeCreatedDocumentsInner implements ModelInterface, ArrayAccess, \Jso
     }
 
     /**
-     * Throws where a name isn't one of the model's members: a value written by it would be left out
-     * of the request with no word.
+     * Whether a name is one of the model's members.
+     */
+    private static function isMember(mixed $name): bool
+    {
+        return is_string($name) && array_key_exists($name, static::openAPITypes());
+    }
+
+    /**
+     * Throws where a name isn't one of the model's members: a value given or written into by it would
+     * be left out of the request, and a read or an unset by it would reach no member, with no word.
      */
     private static function member(mixed $name): void
     {
-        if (!is_string($name) || !array_key_exists($name, static::openAPITypes())) {
+        if (!self::isMember($name)) {
             throw new \InvalidArgumentException(sprintf(
                 \XipHub\XipSign\Sdk\Messages::MEMBER_UNKNOWN,
                 is_string($name) || is_int($name) ? $name : get_debug_type($name),
@@ -440,20 +448,22 @@ class EnvelopeCreatedDocumentsInner implements ModelInterface, ArrayAccess, \Jso
      */
     public function offsetExists(mixed $offset): bool
     {
-        return isset($this->container[$offset]);
+        return self::isMember($offset) && isset($this->container[$offset]);
     }
 
     /**
      * Gets offset.
      *
-     * @param integer|string $offset
+     * @param string $offset
      *
      * @return mixed|null
      */
     #[\ReturnTypeWillChange]
-    public function offsetGet(mixed $offset)
+    public function &offsetGet(mixed $offset)
     {
-        return $this->container[$offset] ?? null;
+        self::member($offset);
+
+        return $this->container[$offset];
     }
 
     /**
@@ -465,26 +475,56 @@ class EnvelopeCreatedDocumentsInner implements ModelInterface, ArrayAccess, \Jso
     public function offsetSet($offset, $value): void
     {
         self::member($offset);
-        $this->container[$offset] = $value;
-    }
-
-    /**
-     * Sets a member by its name, as its setter does.
-     */
-    public function __set(string $name, mixed $value): void
-    {
-        self::member($name);
-        $this->{static::setters()[$name]}($value);
+        $this->{static::setters()[$offset]}($value);
     }
 
     /**
      * Unsets offset.
      *
-     * @param integer|string $offset
+     * @param string $offset
      */
     public function offsetUnset(mixed $offset): void
     {
+        self::member($offset);
+        // Unset as an array's element is, so that a reference taken to the member keeps its value;
+        // then null, which the getter reads with no warning and, off the members set to null, the
+        // request leaves out.
         unset($this->container[$offset]);
+        $this->container[$offset] = null;
+        $this->openAPINullablesSetToNull = array_diff($this->openAPINullablesSetToNull, [$offset]);
+    }
+
+    /**
+     * Gets a member by its name, as its offset does: by reference, so that a write into it lands in
+     * the model.
+     */
+    public function &__get(string $name): mixed
+    {
+        return $this->offsetGet($name);
+    }
+
+    /**
+     * Sets a member by its name, as its offset does.
+     */
+    public function __set(string $name, mixed $value): void
+    {
+        $this->offsetSet($name, $value);
+    }
+
+    /**
+     * Answers isset() and empty() for a member by its name, as its offset does.
+     */
+    public function __isset(string $name): bool
+    {
+        return $this->offsetExists($name);
+    }
+
+    /**
+     * Unsets a member by its name, as its offset does.
+     */
+    public function __unset(string $name): void
+    {
+        $this->offsetUnset($name);
     }
 
     /**
