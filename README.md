@@ -37,7 +37,8 @@ echo $envelope->getId(), "\n";
 ```
 
 Each method of `XipSign` is an operation of the API, named by its operation id. It answers the
-result, or throws an `ApiException` whose `getRefusal()` is the API's refusal.
+result, or throws an `ApiException`, whose `getRefusal()` is the API's refusal, or null where
+there's none.
 
 ## Verify a webhook
 
