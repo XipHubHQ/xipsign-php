@@ -1,0 +1,618 @@
+<?php
+
+// The client: it starts only with a key a header can carry, sends its key to the API alone, keeps
+// it out of everything printed, follows no redirect, reads what the API answers, refuses an answer
+// that lacks a member, and answers a failure with one error, which keeps the API's refusal and the
+// status and nothing else of an answer. What the API checks of a request is left to the API.
+
+declare(strict_types=1);
+
+namespace XipHub\XipSign\Sdk\Tests;
+
+use GuzzleHttp\Exception\ConnectException;
+use PHPUnit\Framework\TestCase;
+use Psr\Http\Message\RequestInterface;
+use XipHub\XipSign\Sdk\ApiException;
+use XipHub\XipSign\Sdk\ApiVersion;
+use XipHub\XipSign\Sdk\Messages;
+use XipHub\XipSign\Sdk\Model;
+use XipHub\XipSign\Sdk\ObjectSerializer;
+use XipHub\XipSign\Sdk\Tests\Support\Contract;
+use XipHub\XipSign\Sdk\Tests\Support\StandIn;
+use XipHub\XipSign\Sdk\XipSign;
+
+final class ClientTest extends TestCase
+{
+    private const ID = '01JF8Q4ZK3M7T2V9W5X1YH0RAB';
+    private const LOCATION = 'https://files.example.com/sealed?signature=example';
+    private const REFUSAL = '{"error":{"code":"unauthorized","message":"stand-in","request_id":"' . self::ID . '"}}';
+
+    // The document's example of an operation's answer.
+    private static function example(string $id): string
+    {
+        foreach (Contract::load()->offered() as $operation) {
+            if ($operation['id'] === $id) {
+                return $operation['example'];
+            }
+        }
+        self::fail("The document gives no example of $id.");
+    }
+
+    // The document's example of the body an operation takes, read as the SDK's model of it.
+    private static function bodyOf(string $id, string $class): mixed
+    {
+        foreach (Contract::load()->offered() as $operation) {
+            if ($operation['id'] === $id) {
+                return ObjectSerializer::deserialize(
+                    json_decode($operation['requestExample'], false, 512, JSON_THROW_ON_ERROR),
+                    $class,
+                );
+            }
+        }
+        self::fail("The document gives no example of the body $id takes.");
+    }
+
+    // A JSON object with a change made to its members.
+    private static function with(string $object, \Closure $change): string
+    {
+        $members = json_decode($object, true, 512, JSON_THROW_ON_ERROR);
+        $change($members);
+
+        return json_encode($members, JSON_THROW_ON_ERROR);
+    }
+
+    // Everything PHP shows of a value when it is printed or dumped.
+    private static function printed(mixed $value): string
+    {
+        ob_start();
+        var_dump($value);
+
+        return ob_get_clean() . print_r($value, true);
+    }
+
+    private static function failureOf(\Closure $call): ApiException
+    {
+        try {
+            $call();
+        } catch (ApiException $failure) {
+            return $failure;
+        }
+        self::fail('The call did not fail.');
+    }
+
+    // What a request's body says, as JSON.
+    private static function sent(StandIn $standIn, int $index): \stdClass
+    {
+        return json_decode((string) $standIn->requests[$index]->getBody(), false, 512, JSON_THROW_ON_ERROR);
+    }
+
+    // An envelope as the API answers it, with a change made to its members, read as the SDK's model
+    // of it, which names each member it lacks.
+    private static function envelopeWith(\Closure $change): Model\Envelope
+    {
+        return ObjectSerializer::deserialize(json_decode(self::with(self::example('getEnvelope'), $change)), Model\Envelope::class);
+    }
+
+    public function testTheClientRefusesToStartWithoutAKeyARequestCanCarry(): void
+    {
+        foreach (['', '   ', "\t", "a key\nand a line", "a key\x00", "a key\x7f"] as $key) {
+            try {
+                new XipSign($key);
+                self::fail('The client started with ' . json_encode($key) . '.');
+            } catch (\InvalidArgumentException $refused) {
+                self::assertSame(Messages::API_KEY_MISSING, $refused->getMessage());
+                self::assertNull($refused->getPrevious());
+                // phpunit.xml.dist keeps arguments in traces: the key's is there, and hidden.
+                self::assertInstanceOf(\SensitiveParameterValue::class, $refused->getTrace()[0]['args'][0]);
+                if (trim($key) !== '') {
+                    self::assertStringNotContainsString($key, (string) $refused);
+                }
+            }
+        }
+    }
+
+    public function testAKeyAHeaderCanCarryIsSentAsItIsGiven(): void
+    {
+        // The API answers a key it doesn't take: the client sends any a header can carry.
+        foreach (['example key', "example\tkey", 'example-kéy'] as $key) {
+            $standIn = StandIn::answering(200, self::example('getEnvelope'));
+
+            $standIn->client($key)->getEnvelope(self::ID);
+
+            self::assertSame(["Bearer $key"], $standIn->requests[0]->getHeader('Authorization'));
+        }
+    }
+
+    public function testABaseUrlThatIsNeitherHttpsNorHttpOnThisMachineIsRefused(): void
+    {
+        foreach (
+            [
+                'http://api.xipsign.com',
+                'ftp://api.xipsign.com',
+                'http://localhost.example.com:8080',
+                'http://127.0.0.1.example.com',
+                'http://0.0.0.0:8080',
+                'http://[::]:8080',
+                'http://[::2]:8080',
+                'https:api.xipsign.com',
+                'https:',
+                'http:',
+                'https:/envelopes',
+                'api.xipsign.com',
+                'not an address',
+            ] as $address
+        ) {
+            try {
+                new XipSign(StandIn::KEY, $address);
+                self::fail("$address was taken.");
+            } catch (\InvalidArgumentException $refused) {
+                self::assertSame(Messages::NOT_HTTPS, $refused->getMessage(), $address);
+            }
+        }
+    }
+
+    public function testTheClientTakesAnHttpsBaseUrlAndOneOnThisMachine(): void
+    {
+        foreach (
+            [
+                'https://api.xipsign.com',
+                'HTTPS://API.EXAMPLE.COM',
+                'http://localhost:8080',
+                'http://127.0.0.1:8080',
+                'http://127.1.2.3:8080',
+                'http://[::1]:8080',
+                'http://[::ffff:127.0.0.1]:8080',
+            ] as $address
+        ) {
+            self::assertInstanceOf(XipSign::class, new XipSign(StandIn::KEY, $address), $address);
+        }
+    }
+
+    public function testTheClientCallsTheApisOwnAddressUnlessGivenAnotherAndSendsTheKeyThere(): void
+    {
+        $usual = StandIn::answering(200, self::example('getEnvelope'));
+
+        $usual->client()->getEnvelope(self::ID);
+
+        self::assertSame('https://api.xipsign.com/envelopes/' . self::ID, (string) $usual->requests[0]->getUri());
+        foreach (
+            [
+                'https://api.example.com/' => 'https://api.example.com/envelopes/',
+                'http://localhost:8080' => 'http://localhost:8080/envelopes/',
+                'http://127.0.0.1:3000' => 'http://127.0.0.1:3000/envelopes/',
+                'http://[::1]:3000' => 'http://[::1]:3000/envelopes/',
+            ] as $address => $expected
+        ) {
+            $other = StandIn::answering(200, self::example('getEnvelope'));
+
+            $other->client(baseUrl: $address)->getEnvelope(self::ID);
+
+            self::assertSame($expected . self::ID, (string) $other->requests[0]->getUri());
+            self::assertSame(['Bearer ' . StandIn::KEY], $other->requests[0]->getHeader('Authorization'));
+        }
+    }
+
+    public function testEachRequestCarriesTheKeyTheVersionAndTheSdksName(): void
+    {
+        $standIn = StandIn::answering(200, self::example('getEnvelope'));
+
+        $standIn->client()->getEnvelope(self::ID);
+
+        $request = $standIn->requests[0];
+        self::assertSame(['Bearer ' . StandIn::KEY], $request->getHeader('Authorization'));
+        self::assertSame([ApiVersion::VERSION], $request->getHeader('Xip-Version'));
+        self::assertSame(ApiVersion::VERSION, XipSign::API_VERSION);
+        self::assertMatchesRegularExpression('#\Axipsign-php/\d+\.\d+\.\d+\z#', $request->getHeaderLine('User-Agent'));
+    }
+
+    public function testARequestToAnotherAddressGoesWithoutTheKey(): void
+    {
+        foreach (
+            [
+                'http://api.xipsign.com',
+                'https://api.xipsign.com.example.com',
+                'https://api.xipsign.com:8443',
+                'https://example.com',
+            ] as $address
+        ) {
+            $standIn = StandIn::answering(200, self::example('getEnvelope'));
+            $client = $standIn->client();
+            $client->getConfig()->setHost($address);
+
+            $client->getEnvelope(self::ID);
+
+            self::assertSame($address . '/envelopes/' . self::ID, (string) $standIn->requests[0]->getUri());
+            self::assertFalse($standIn->requests[0]->hasHeader('Authorization'), $address);
+        }
+    }
+
+    public function testEachClientKeepsItsKeyToItself(): void
+    {
+        $a = StandIn::answering(200, self::example('getEnvelope'));
+        $b = StandIn::answering(200, self::example('getEnvelope'));
+        $first = $a->client('key-a');
+        $second = $b->client('key-b');
+
+        $first->getEnvelope(self::ID);
+        $second->getEnvelope(self::ID);
+
+        self::assertSame(['Bearer key-a'], $a->requests[0]->getHeader('Authorization'));
+        self::assertSame(['Bearer key-b'], $b->requests[0]->getHeader('Authorization'));
+    }
+
+    public function testACallMayTake90SecondsUnlessTheClientIsGivenAnotherTimeout(): void
+    {
+        $usual = StandIn::answering(200, self::example('getEnvelope'));
+        $own = StandIn::answering(200, self::example('getEnvelope'));
+
+        $usual->client()->getEnvelope(self::ID);
+        $own->client(timeout: 5)->getEnvelope(self::ID);
+
+        self::assertEquals(90, $usual->options[0]['timeout']);
+        self::assertEquals(5, $own->options[0]['timeout']);
+    }
+
+    public function testTheClientShowsNoKeyWhenPrinted(): void
+    {
+        $standIn = StandIn::answering(200, self::example('getEnvelope'));
+        $client = $standIn->client('example-key');
+        $client->getEnvelope(self::ID);
+
+        self::assertStringNotContainsString('example-key', self::printed($client));
+        self::assertStringNotContainsString('example-key', self::printed(new XipSign('example-key')));
+    }
+
+    public function testARedirectIsNotFollowed(): void
+    {
+        $standIn = StandIn::answering(302, '', ['Location' => self::LOCATION]);
+
+        $failure = self::failureOf(static fn () => $standIn->client()->getEnvelope(self::ID));
+
+        self::assertSame(302, $failure->getCode());
+        self::assertSame('[302]', $failure->getMessage());
+        self::assertNull($failure->getResponseBody());
+        self::assertSame([], $failure->getResponseHeaders());
+        self::assertCount(1, $standIn->requests);
+    }
+
+    public function testARefusalIsReadInTheApisWords(): void
+    {
+        $standIn = StandIn::answering(401, self::REFUSAL);
+
+        $failure = self::failureOf(static fn () => $standIn->client('example-key')->getEnvelope(self::ID));
+
+        self::assertSame(401, $failure->getCode());
+        self::assertSame('[401]', $failure->getMessage());
+        self::assertSame(self::REFUSAL, $failure->getResponseBody());
+        self::assertSame('unauthorized', $failure->getRefusal()->getError()->getCode());
+        self::assertSame(self::ID, $failure->getRefusal()->getError()->getRequestId());
+        self::assertStringNotContainsString('example-key', (string) $failure . self::printed($failure));
+    }
+
+    public function testWhatTheApiChecksIsLeftToTheApi(): void
+    {
+        // The API checks each value a request carries and refuses in its own words: a call without
+        // its key or its body, or with a key past its limit, is sent, and the API's refusal read.
+        $refusal = '{"error":{"code":"invalid_request","message":"stand-in","request_id":"' . self::ID . '"}}';
+        $standIn = StandIn::answering(400, $refusal);
+        $client = $standIn->client();
+        $body = self::bodyOf('createEnvelope', Model\CreateEnvelope::class);
+        $long = str_repeat('k', 256);
+
+        foreach ([[null, null], ['', $body], [$long, $body]] as [$key, $sent]) {
+            $failure = self::failureOf(static fn () => $client->createEnvelope($key, $sent));
+
+            self::assertSame('invalid_request', $failure->getRefusal()?->getError()->getCode());
+        }
+
+        self::assertCount(3, $standIn->requests);
+        self::assertFalse($standIn->requests[0]->hasHeader('Idempotency-Key'));
+        self::assertSame('', (string) $standIn->requests[0]->getBody());
+        self::assertSame([''], $standIn->requests[1]->getHeader('Idempotency-Key'));
+        self::assertSame([$long], $standIn->requests[2]->getHeader('Idempotency-Key'));
+    }
+
+    public function testAModelTakesAnyValueAndTheCallSendsItAsItIsGiven(): void
+    {
+        // A value past the document's limits, or of a set it doesn't list, is the API's to refuse.
+        $standIn = StandIn::answering(200, self::example('searchEnvelopes'));
+        $client = $standIn->client();
+
+        $client->searchEnvelopes((new Model\SearchEnvelopes())->setQ('')->setLimit(500)->setState('archived'));
+        $client->listEnvelopes('archived', null, null, 0);
+
+        $search = self::sent($standIn, 0);
+        self::assertSame('', $search->q);
+        self::assertSame(500, $search->limit);
+        self::assertSame('archived', $search->state);
+        self::assertSame('state=archived&limit=0', $standIn->requests[1]->getUri()->getQuery());
+    }
+
+    public function testAnAnswerThatIsNoRefusalLeavesNothingButItsStatus(): void
+    {
+        $bodies = [
+            '',
+            'null',
+            '[]',
+            '{}',
+            '<html>signature=example</html>',
+            '{"message":"signature=example"}',
+            '{"error":{"code":"signature=example"}}',
+            self::REFUSAL . ' signature=example',
+        ];
+        foreach ([301, 302, 304, 307, 400, 401, 404, 418, 429, 500, 502, 503] as $status) {
+            foreach ($bodies as $body) {
+                $standIn = StandIn::answering($status, $body, ['Location' => self::LOCATION]);
+
+                $failure = self::failureOf(static fn () => $standIn->client()->getEnvelope(self::ID));
+
+                self::assertSame("[$status]", $failure->getMessage(), $body);
+                self::assertSame($status, $failure->getCode(), $body);
+                self::assertNull($failure->getRefusal(), $body);
+                self::assertNull($failure->getResponseBody(), $body);
+                self::assertSame([], $failure->getResponseHeaders(), $body);
+                self::assertNull($failure->getPrevious(), $body);
+                // A whole dump holds the runner's own frames, so one status's answers are dumped.
+                $shown = (string) $failure . ($status === 500 ? self::printed($failure) : '');
+                self::assertStringNotContainsString('signature=example', $shown, $body);
+            }
+        }
+    }
+
+    public function testACallThatGetsNoAnswerFailsWithNoCodeAndNoKey(): void
+    {
+        $failures = [
+            // As cURL's handler fails: a rejection that holds the request it was given.
+            static fn (RequestInterface $sent) => new ConnectException('No answer.', $sent),
+            static fn () => new \RuntimeException('No answer.'),
+            static fn () => throw new \RuntimeException('No answer.'),
+        ];
+        foreach ($failures as $fail) {
+            $standIn = new StandIn($fail);
+
+            $failure = self::failureOf(static fn () => $standIn->client('example-key')->getEnvelope(self::ID));
+
+            self::assertSame(0, $failure->getCode());
+            self::assertNull($failure->getRefusal());
+            self::assertNull($failure->getPrevious());
+            self::assertStringContainsString('No answer.', $failure->getMessage());
+            self::assertStringNotContainsString('example-key', (string) $failure . self::printed($failure));
+        }
+    }
+
+    public function testAnAnswerThatCannotBeReadIsQuotedByNoError(): void
+    {
+        $envelope = self::example('getEnvelope');
+        $answers = [
+            'a page' => '<html>signature=example</html>',
+            'nothing' => '',
+            'null' => 'null',
+            'a text' => '"signature=example"',
+            'a list' => '[{"signature":"example"}]',
+            'a member missing' => '{"signature":"example"}',
+            'a time it is none' => self::with($envelope, static function (array &$members): void {
+                $members['created_at'] = 'signature=example';
+            }),
+            'text after the JSON' => $envelope . ' signature=example',
+        ];
+        foreach ($answers as $name => $body) {
+            $standIn = StandIn::answering(200, $body);
+
+            $failure = self::failureOf(static fn () => $standIn->client()->getEnvelope(self::ID));
+
+            self::assertSame(Messages::ANSWER_UNREADABLE, $failure->getMessage(), $name);
+            self::assertSame(200, $failure->getCode(), $name);
+            self::assertNull($failure->getResponseBody(), $name);
+            self::assertSame([], $failure->getResponseHeaders(), $name);
+            self::assertNull($failure->getPrevious(), $name);
+            self::assertStringNotContainsString('signature=example', (string) $failure . self::printed($failure), $name);
+        }
+    }
+
+    public function testAnAnswerThatGainsAMemberAndAValueIsRead(): void
+    {
+        // An answer the API gives after the SDK was made may hold a member, or a value of a set, the
+        // SDK has never seen. Here the envelope gains `starred`, and its status is one the SDK doesn't
+        // know.
+        $gained = self::with(self::example('getEnvelope'), static function (array &$members): void {
+            $members['starred'] = true;
+            $members['status'] = 'archived';
+        });
+        $standIn = StandIn::answering(200, $gained);
+
+        $envelope = $standIn->client()->getEnvelope(self::ID);
+
+        self::assertSame('archived', $envelope->getStatus());
+    }
+
+    public function testASizePast32BitsIsRead(): void
+    {
+        $size = 5 << 30;
+        $large = self::with(self::example('getSealedCopy'), static function (array &$members) use ($size): void {
+            $members['size_bytes'] = $size;
+        });
+        $standIn = StandIn::answering(200, $large);
+
+        self::assertSame($size, $standIn->client()->getSealedCopy(self::ID)->getSizeBytes());
+    }
+
+    public function testAnEnvelopeNotYetSealedOrSignedIsRead(): void
+    {
+        // A member that may be null comes as null until what it holds is made.
+        $waiting = self::with(self::example('getEnvelope'), static function (array &$members): void {
+            $members['status'] = 'sent';
+            $members['sealed_copy'] = null;
+            $members['seal_failure'] = null;
+            $members['recipients'][0]['status'] = 'pending';
+            $members['recipients'][0]['signed_at'] = null;
+            $members['recipients'][0]['declined_at'] = null;
+            $members['recipients'][0]['decline_reason'] = null;
+        });
+        $standIn = StandIn::answering(200, $waiting);
+
+        $envelope = $standIn->client()->getEnvelope(self::ID);
+
+        self::assertNull($envelope->getSealedCopy());
+        self::assertNull($envelope->getSealFailure());
+        self::assertNull($envelope->getRecipients()[0]->getSignedAt());
+        self::assertNull($envelope->getRecipients()[0]->getDeclinedAt());
+        self::assertNull($envelope->getRecipients()[0]->getDeclineReason());
+    }
+
+    public function testAPageWithNoCursorsIsRead(): void
+    {
+        $only = self::with(self::example('listEnvelopes'), static function (array &$members): void {
+            $members['next_cursor'] = null;
+            $members['previous_cursor'] = null;
+            $members['data'][0]['declined_by'] = null;
+        });
+        $standIn = StandIn::answering(200, $only);
+
+        $page = $standIn->client()->listEnvelopes();
+
+        self::assertNull($page->getNextCursor());
+        self::assertNull($page->getPreviousCursor());
+        self::assertNull($page->getData()[0]->getDeclinedBy());
+    }
+
+    public function testAnAnswerLackingAMemberThatMayBeNullIsRefused(): void
+    {
+        // A member that may be null still comes: one that doesn't come is a sign of another answer.
+        $unsealed = static function (array &$members): void {
+            unset($members['sealed_copy']);
+        };
+        $unsigned = static function (array &$members): void {
+            unset($members['recipients'][0]['signed_at']);
+        };
+        foreach ([$unsealed, $unsigned] as $change) {
+            $standIn = StandIn::answering(200, self::with(self::example('getEnvelope'), $change));
+
+            $failure = self::failureOf(static fn () => $standIn->client()->getEnvelope(self::ID));
+
+            self::assertSame(Messages::ANSWER_UNREADABLE, $failure->getMessage());
+        }
+
+        self::assertSame(["'sealedCopy' is missing"], self::envelopeWith($unsealed)->listInvalidProperties());
+        self::assertSame(
+            ["'signedAt' is missing"],
+            self::envelopeWith($unsigned)->getRecipients()[0]->listInvalidProperties(),
+        );
+    }
+
+    public function testAnAnswerWithNoValueForAMemberThatCantBeNullIsRefused(): void
+    {
+        $nulled = static function (array &$members): void {
+            $members['title'] = null;
+        };
+        $removed = static function (array &$members): void {
+            unset($members['title']);
+        };
+        foreach ([$nulled, $removed] as $change) {
+            $standIn = StandIn::answering(200, self::with(self::example('getEnvelope'), $change));
+
+            $failure = self::failureOf(static fn () => $standIn->client()->getEnvelope(self::ID));
+
+            self::assertSame(Messages::ANSWER_UNREADABLE, $failure->getMessage());
+            self::assertSame(["'title' can't be null"], self::envelopeWith($change)->listInvalidProperties());
+        }
+    }
+
+    public function testAnIdThatWouldAskAnotherRouteIsRefusedBeforeItIsSent(): void
+    {
+        // curl squashes a dot segment, so an id of "." or ".." asks another route, and an empty one
+        // asks the list.
+        $calls = [
+            'getEnvelope' => static fn (XipSign $client, ?string $id) => $client->getEnvelope($id),
+            'getSealedCopy' => static fn (XipSign $client, ?string $id) => $client->getSealedCopy($id),
+            'voidEnvelope' => static fn (XipSign $client, ?string $id) => $client->voidEnvelope($id, 'void-1'),
+            'createSigningSession' => static fn (XipSign $client, ?string $id) => $client->createSigningSession(
+                $id,
+                'session-1',
+                self::bodyOf('createSigningSession', Model\CreateSigningSession::class),
+            ),
+            'createEnvelopeFromTemplate' => static fn (XipSign $client, ?string $id) => $client->createEnvelopeFromTemplate(
+                $id,
+                'template-1',
+                self::bodyOf('createEnvelopeFromTemplate', Model\CreateEnvelopeFromTemplate::class),
+            ),
+        ];
+        foreach ($calls as $operation => $call) {
+            foreach (['', '.', '..', null] as $id) {
+                $standIn = StandIn::answering(200, self::example('getEnvelope'));
+                try {
+                    $call($standIn->client(), $id);
+                    self::fail("$operation took " . var_export($id, true) . '.');
+                } catch (\InvalidArgumentException $refused) {
+                    self::assertSame("$operation needs an id.", $refused->getMessage());
+                }
+                self::assertSame([], $standIn->requests, $operation);
+            }
+        }
+
+        $standIn = StandIn::answering(200, self::example('getEnvelope'));
+        $standIn->client()->getEnvelope('...');
+        self::assertSame('/envelopes/...', $standIn->requests[0]->getUri()->getPath());
+    }
+
+    public function testARecipientIsSentAsASignerUnlessSetToGetACopy(): void
+    {
+        $signer = static fn () => new Model\CreateEnvelopeRecipientsInner([
+            'name' => 'Jordan Reyes',
+            'email' => 'jordan.reyes@example.com',
+        ]);
+        foreach (['signer' => $signer(), 'copy' => $signer()->setRole('copy')] as $role => $recipient) {
+            $standIn = StandIn::answering(201, self::example('createEnvelope'));
+            $body = self::bodyOf('createEnvelope', Model\CreateEnvelope::class)->setRecipients([$recipient]);
+
+            $standIn->client()->createEnvelope("role-$role", $body);
+
+            self::assertSame($role, self::sent($standIn, 0)->recipients[0]->role);
+        }
+    }
+
+    public function testTheAddressesAnAnswerHoldsPrintAsAStar(): void
+    {
+        $sealed = StandIn::answering(200, self::example('getSealedCopy'))->client()->getSealedCopy(self::ID);
+        $session = StandIn::answering(201, self::example('createSigningSession'))->client()->createSigningSession(
+            self::ID,
+            'session-1',
+            self::bodyOf('createSigningSession', Model\CreateSigningSession::class),
+        );
+        $draft = StandIn::answering(201, self::example('createDraft'))->client()->createDraft(
+            'draft-1',
+            self::bodyOf('createDraft', Model\CreateDraft::class),
+        );
+
+        foreach (
+            [
+                'url' => [$sealed, $sealed->getUrl()],
+                'embed_url' => [$session, $session->getEmbedUrl()],
+                'prepare_url' => [$draft, $draft->getPrepareUrl()],
+            ] as $member => [$model, $address]
+        ) {
+            self::assertNotEmpty($address, $member);
+            $shown = $model . self::printed($model) . self::printed([$model]);
+            self::assertStringNotContainsString($address, $shown, $member);
+            self::assertStringNotContainsString(str_replace('/', '\/', $address), $shown, $member);
+            self::assertStringContainsString("\"$member\": \"*\"", (string) $model);
+            self::assertStringContainsString("[$member] => *", print_r($model, true));
+        }
+    }
+
+    public function testAnAnswerWithNoAddressPrintsItAsNull(): void
+    {
+        $ended = self::with(self::example('createSigningSession'), static function (array &$members): void {
+            $members['embed_url'] = null;
+        });
+        $standIn = StandIn::answering(201, $ended);
+
+        $session = $standIn->client()->createSigningSession(
+            self::ID,
+            'session-1',
+            self::bodyOf('createSigningSession', Model\CreateSigningSession::class),
+        );
+
+        self::assertNull($session->getEmbedUrl());
+        self::assertStringContainsString('"embed_url": null', (string) $session);
+    }
+}
