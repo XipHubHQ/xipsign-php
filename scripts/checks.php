@@ -1,0 +1,250 @@
+<?php
+
+declare(strict_types=1);
+
+// Cuts from what openapi-generator writes its checks of what a call is given and of what a model
+// holds, which the API makes itself and answers in its own words: a limit, a pattern, an
+// enum, and a missing body, header or member. Two checks stay. A call refuses, in the SDK's words, a
+// path's id whose segment would be empty, "." or "..", which would ask another route, curl squashing
+// a dot segment as it sends; and a model's list of what is wrong with it keeps its required members
+// alone, which Answer.php holds every answer to. A required member whose schema holds null is one
+// that must come, as null or a value: the generator's check refuses its null, which the API sends,
+// so it is written to refuse the member only where it didn't come, which ObjectSerializer.php tells
+// as scripts/generate.sh has it; and what the model interface and each model say the two methods do
+// is what they now do. scripts/generate.sh runs this over the class of calls, the model interface
+// and the models:
+//
+//     php scripts/checks.php <placeholders> <nullable> <api> <interface> <model>...
+//
+// where <placeholders> is how many the paths of the document's operations hold, and <nullable> the
+// names, joined by commas, of the required members whose schema in the document holds null. It
+// writes nothing where a check isn't one it knows, where a path's check isn't kept as often as the
+// paths hold a placeholder, where no file holds what one of its cuts is for, or where the members
+// the models check as ones that may be null aren't the ones the document names.
+
+const CUTS = ['required', 'pattern', 'length', 'range', 'null', 'enum', 'listed enum'];
+
+if ($argc < 6) {
+    fail('Run it as: php scripts/checks.php <placeholders> <nullable> <api> <interface> <model>...');
+}
+[, $placeholders, $nullable, $api, $interface] = $argv;
+$cut = array_fill_keys(CUTS, 0);
+$kept = 0;
+$missing = [];
+$files = [
+    $api => calls(read($api), $api, $cut, $kept),
+    $interface => described(read($interface), $interface, 'array', 'bool'),
+];
+foreach (array_slice($argv, 5) as $model) {
+    $files[$model] = described(
+        model(read($model), $model, $cut, $missing),
+        $model,
+        'array invalid properties with reasons',
+        'bool True if all properties are valid',
+    );
+}
+if ((string) $kept !== $placeholders) {
+    fail("$api keeps $kept checks of a path's id, where the paths hold $placeholders placeholders: see how the generator checks them.");
+}
+foreach ($cut as $name => $count) {
+    if ($count === 0) {
+        fail("No file holds what the $name cut is for: see how openapi-generator writes it now.");
+    }
+}
+$named = $nullable === '' ? [] : explode(',', $nullable);
+$missing = array_values(array_unique($missing));
+sort($named);
+sort($missing);
+if ($missing !== $named) {
+    fail('The models check as members that may be null ' . (implode(', ', $missing) ?: 'none') . ', where the document names '
+        . (implode(', ', $named) ?: 'none') . ': see how openapi-generator reads a schema that holds null.');
+}
+foreach ($files as $file => $text) {
+    if (file_put_contents($file, $text) === false) {
+        fail("$file can't be written.");
+    }
+}
+
+function fail(string $why): never
+{
+    fwrite(STDERR, $why . "\n");
+    exit(1);
+}
+
+function read(string $file): string
+{
+    $text = file_get_contents($file);
+    if ($text === false) {
+        fail("$file can't be read.");
+    }
+
+    return $text;
+}
+
+// The checks each call makes before it builds its request, which sit between the opening of the
+// function that builds it and its path: each goes, but the one of a path's id.
+function calls(string $text, string $api, array &$cut, int &$kept): string
+{
+    $text = preg_replace_callback(
+        '~^(    public function (\w+)Request\([^\n]*\)\n    \{\n)(.*?)^(        \$resourcePath = \'([^\'\n]*)\';\n)~ms',
+        static function (array $m) use ($api, &$cut, &$kept): string {
+            [, $head, $operation, $checks, $tail, $path] = $m;
+            $required = '~\A        // verify the required parameter \'(\w+)\' is set\n'
+                . '        if \(\$\1 === null \|\| \(is_array\(\$\1\) && count\(\$\1\) === 0\)\) \{\n'
+                . '            throw new \\\\InvalidArgumentException\(\n'
+                . '                \'Missing the required parameter \$\1 when calling (\w+)\'\n'
+                . '            \);\n'
+                . '        \}\n~';
+            $single = '~\A        if \([^\n]*\) \{\n            throw new \\\\InvalidArgumentException\(([^\n]*)\);\n        \}\n~';
+            $kinds = [
+                'pattern' => '~\A"invalid value for \\\\"(\w+)\\\\" when calling \w+\.(\w+), must conform to the pattern [^\n]*\."\z~',
+                'length' => '~\A\'invalid length for "\$(\w+)" when calling \w+\.(\w+), must be (?:smaller|bigger) than or equal to [0-9]+\.\'\z~',
+                'range' => '~\A\'invalid value for "\$(\w+)" when calling \w+\.(\w+), must be (?:smaller|bigger) than or equal to [0-9.]+\.\'\z~',
+            ];
+            $out = '';
+            while ($checks !== '') {
+                if (preg_match('~\A[ ]*\n~', $checks, $b) === 1) {
+                    $checks = substr($checks, strlen($b[0]));
+                } elseif (preg_match($required, $checks, $r) === 1 && $r[2] === $operation) {
+                    if (str_contains($path, '{' . $r[1] . '}')) {
+                        if ($r[1] !== 'id') {
+                            fail("$api's $operation takes a path parameter, \$$r[1], whose words this script doesn't know.");
+                        }
+                        $out .= "        // An id whose segment is empty, \".\" or \"..\" would ask another route: curl squashes a dot segment.\n"
+                            . "        if (in_array(ObjectSerializer::toPathValue(\$id), ['', '.', '..'], true)) {\n"
+                            . "            throw new \\InvalidArgumentException('$operation needs an id.');\n"
+                            . "        }\n";
+                        $kept++;
+                    } else {
+                        $cut['required']++;
+                    }
+                    $checks = substr($checks, strlen($r[0]));
+                } elseif (preg_match($single, $checks, $s) === 1) {
+                    $kind = null;
+                    foreach ($kinds as $name => $words) {
+                        if (preg_match($words, $s[1], $w) === 1 && $w[2] === $operation) {
+                            $kind = $name;
+                        }
+                    }
+                    if ($kind === null) {
+                        fail("$api's $operation checks what it is given in words this script doesn't know: $s[1]");
+                    }
+                    $cut[$kind]++;
+                    $checks = substr($checks, strlen($s[0]));
+                } else {
+                    fail("$api's $operation checks what it is given in a way this script doesn't know: " . strtok($checks, "\n"));
+                }
+            }
+
+            return $head . $out . ($out === '' ? '' : "\n") . $tail;
+        },
+        $text,
+        -1,
+        $built,
+    );
+    if ($built === 0 || $built !== preg_match_all('~^    public function \w+Request\(~m', $text)) {
+        fail("$api doesn't build each request as this script knows: see how to cut its checks.");
+    }
+    if (preg_match_all('~InvalidArgumentException\(~', $text) !== $kept) {
+        fail("$api still throws where this script kept no check: see what it checks.");
+    }
+
+    return $text;
+}
+
+// A model's setters take what they're given, and its list of what is wrong with it names its
+// required members alone: one that may be null where it isn't set, even to null, and any other where
+// it is null.
+function model(string $text, string $model, array &$cut, array &$missing): string
+{
+    $null = '~^        if \(is_null\(\$(\w+)\)\) \{\n'
+        . '            throw new \\\\InvalidArgumentException\(\'non-nullable \1 cannot be null\'\);\n'
+        . '        \}\n~m';
+    $enum = '~^        \$allowedValues = \$this->get\w+AllowableValues\(\);\n'
+        . '        if \(!in_array\(\$(\w+), \$allowedValues, true\)\) \{\n'
+        . '            throw new \\\\InvalidArgumentException\(\n'
+        . '                sprintf\(\n'
+        . '                    "Invalid value \'%s\' for \'\1\', must be one of \'%s\'",\n'
+        . '                    \$\1,\n'
+        . '                    implode\("\', \'", \$allowedValues\)\n'
+        . '                \)\n'
+        . '            \);\n'
+        . '        \}\n~m';
+    $listed = '~^        \$allowedValues = \$this->get\w+AllowableValues\(\);\n'
+        . '        if \(!is_null\(\$this->container\[\'(\w+)\'\]\) && !in_array\(\$this->container\[\'\1\'\], \$allowedValues, true\)\) \{\n'
+        . '            \$invalidProperties\[\] = sprintf\(\n'
+        . '                "invalid value \'%s\' for \'\1\', must be one of \'%s\'",\n'
+        . '                \$this->container\[\'\1\'\],\n'
+        . '                implode\("\', \'", \$allowedValues\)\n'
+        . '            \);\n'
+        . '        \}\n~m';
+    foreach (['null' => $null, 'enum' => $enum, 'listed enum' => $listed] as $name => $pattern) {
+        $text = preg_replace($pattern, '', $text, -1, $count);
+        $cut[$name] += $count;
+    }
+    if (str_contains($text, 'InvalidArgumentException') || str_contains($text, 'AllowableValues();')) {
+        fail("$model still checks a value in a way this script doesn't know: see how to cut it.");
+    }
+    $nullables = '~^    protected static array \$openAPINullables = \[\n((?:        \'\w+\' => (?:true|false),?\n)*)    \];\n~m';
+    if (preg_match_all('~^    protected static array \$openAPINullables = ~m', $text) !== 1 || preg_match($nullables, $text, $n) !== 1) {
+        fail("$model says which of its members may be null in a way this script doesn't know: see how to read it.");
+    }
+    preg_match_all('~^        \'(\w+)\' => true~m', $n[1], $nullable);
+    $names = '~^    protected static \$attributeMap = \[\n((?:        \'\w+\' => \'\w+\',?\n)*)    \];\n~m';
+    if (preg_match_all('~^    protected static \$attributeMap = ~m', $text) !== 1 || preg_match($names, $text, $a) !== 1) {
+        fail("$model names its members in the document in a way this script doesn't know: see how to read it.");
+    }
+    preg_match_all('~^        \'(\w+)\' => \'(\w+)\'~m', $a[1], $pairs);
+    $named = array_combine($pairs[1], $pairs[2]);
+    $entry = '        if \(\$this->container\[\'(\w+)\'\] === null\) \{\n'
+        . '            \$invalidProperties\[\] = "\'\g{-1}\' can\'t be null";\n'
+        . '        \}\n';
+    $text = (string) preg_replace_callback(
+        '~^' . $entry . '~m',
+        static function (array $e) use ($nullable, $named, $model, &$missing): string {
+            if (!in_array($e[1], $nullable[1], true)) {
+                return $e[0];
+            }
+            if (!isset($named[$e[1]])) {
+                fail("$model checks a member, $e[1], that it doesn't name in the document.");
+            }
+            $missing[] = $named[$e[1]];
+
+            return "        if (\$this->container['$e[1]'] === null && !\$this->isNullableSetToNull('$e[1]')) {\n"
+                . "            \$invalidProperties[] = \"'$e[1]' is missing\";\n"
+                . "        }\n";
+        },
+        $text,
+    );
+    $unset = '        if \(\$this->container\[\'(\w+)\'\] === null && !\$this->isNullableSetToNull\(\'\g{-1}\'\)\) \{\n'
+        . '            \$invalidProperties\[\] = "\'\g{-1}\' is missing";\n'
+        . '        \}\n';
+    $list = '~^    public function listInvalidProperties\(\)\n    \{\n        \$invalidProperties = \[\];\n(?:\n|' . $entry . '|' . $unset . ')*'
+        . '        return \$invalidProperties;\n    \}\n~m';
+    if (preg_match_all('~^    public function listInvalidProperties\(~m', $text) !== 1 || preg_match($list, $text) !== 1) {
+        fail("$model's list of what is wrong with it holds what this script doesn't know: see how to cut it.");
+    }
+
+    return $text;
+}
+
+// What listInvalidProperties and valid say they do, in the model interface and in each model, is
+// what they do once the checks are cut: they check the required members alone. $list and $valid are
+// the words the generator puts after each one's @return there.
+function described(string $text, string $file, string $list, string $valid): string
+{
+    $words = [
+        "    /**\n     * Show all the invalid properties with reasons.\n     *\n     * @return $list\n     */\n    public function listInvalidProperties()"
+            => "    /**\n     * Names each required member the model doesn't hold.\n     *\n     * @return string[]\n     */\n    public function listInvalidProperties()",
+        "    /**\n     * Validate all the properties in the model\n     * return true if all passed\n     *\n     * @return $valid\n     */\n    public function valid()"
+            => "    /**\n     * Whether the model holds each of its required members.\n     *\n     * @return bool\n     */\n    public function valid()",
+    ];
+    foreach ($words as $said => $true) {
+        if (substr_count($text, $said) !== 1) {
+            fail("$file says what its check of its members does in words this script doesn't know: see how to put them right.");
+        }
+        $text = str_replace($said, $true, $text);
+    }
+
+    return $text;
+}
