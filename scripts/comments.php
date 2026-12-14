@@ -5,10 +5,11 @@ declare(strict_types=1);
 // Cuts from the doc comments of the PHP files openapi-generator writes what says nothing of the SDK.
 // A file's header keeps the API document's title and version alone, and the comment over a class
 // loses the generator's tags. Over each public member, a line goes where it says the member's name
-// back, and where it is a tag with no words whose type the signature declares; and words go where
-// they say whether an argument is required, or its default, which the signature shows, or what a
-// name is for. Comments over a protected or private member, or in a function's body, stay as the
-// generator writes them. scripts/generate.sh runs it over every PHP file the generator wrote:
+// back, where it is a tag with no words whose type the signature declares, and where it links PHP's
+// manual, as over jsonSerialize; and words go where they say whether an argument is required, or its
+// default, which the signature shows, or what a name is for. Comments over a protected or private
+// member, or in a function's body, stay as the generator writes them. scripts/generate.sh runs it
+// over every PHP file the generator wrote:
 //
 //     php scripts/comments.php <title> <version> <file>...
 //
@@ -16,7 +17,7 @@ declare(strict_types=1);
 // where no file holds what one of its cuts is for, so that a generator that writes them another way
 // is looked at first.
 
-const CUTS = ['constructor', 'operation', 'optional', 'name', 'signature', 'purpose', 'weight'];
+const CUTS = ['constructor', 'operation', 'optional', 'name', 'signature', 'purpose', 'weight', 'link'];
 
 // The generator's tags, in a file's first comment and the comment over its class.
 const TAG = '~\A \* (?:@category Class|@package +[A-Za-z\\\\]+|@author +OpenAPI Generator team|@link +https://openapi-generator\.tech)\z~';
@@ -29,6 +30,9 @@ const PURPOSES = [
     ' (during deserialization)',
     ', for mTLS',
 ];
+
+// A link to PHP's manual, which says none of what a member is, takes, does or returns.
+const LINKS = ['@link https://www.php.net/manual/en/jsonserializable.jsonserialize.php'];
 
 // HeaderSelector::getNextWeight's comment: why its weights fall as they do, a caveat and a hedge go,
 // and what it does past 28 Accept headers stays.
@@ -269,6 +273,11 @@ function cut_words(string $words, array $member, string $next, string $file, arr
     }
     if ($member['function'] && $words === 'Operation ' . $member['name']) {
         $fired['operation']++;
+
+        return null;
+    }
+    if (in_array($words, LINKS, true)) {
+        $fired['link']++;
 
         return null;
     }
