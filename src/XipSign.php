@@ -10,13 +10,14 @@ use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Utils;
 use Psr\Http\Message\UriInterface;
 use XipHub\XipSign\Sdk\Api\XipSignApi;
+use XipHub\XipSign\Sdk\Model\WebhookEvent;
 
 /**
- * Calls XipSign's API. Each operation of the API is a method of the client, named by its operation
- * id. Each request it sends to the API carries your key as a bearer token and names API_VERSION in
- * its Xip-Version header. A call that makes something takes the Idempotency-Key you make; the
- * client makes none up. A redirect is answered rather than followed, so that the key goes to the
- * API alone.
+ * Calls XipSign's API, and checks that a webhook came from XipSign. Each operation of the API is a
+ * method of the client, named by its operation id. Each request it sends to the API carries your key
+ * as a bearer token and names API_VERSION in its Xip-Version header. A call that makes something
+ * takes the Idempotency-Key you make; the client makes none up. A redirect is answered rather than
+ * followed, so that the key goes to the API alone.
  */
 class XipSign extends XipSignApi
 {
@@ -25,6 +26,12 @@ class XipSign extends XipSignApi
 
     /** The seconds a call may take, unless the client is given its own. */
     public const TIMEOUT_SECONDS = Config::TIMEOUT_SECONDS;
+
+    /**
+     * How far a webhook's webhook-timestamp may be from now, in seconds, either way, for
+     * verifyWebhook to take it, unless it is given its own: Standard Webhooks' five minutes.
+     */
+    public const WEBHOOK_TOLERANCE_SECONDS = Config::WEBHOOK_TOLERANCE_SECONDS;
 
     /**
      * Makes a client from your API key, made in the developer console.
@@ -57,6 +64,32 @@ class XipSign extends XipSignApi
         ]);
 
         parent::__construct($sending, (new Configuration())->setHost((string) $address));
+    }
+
+    /**
+     * Answers the event a webhook carries, once its signature is XipSign's under one of your secrets
+     * and its webhook-timestamp is no further from now than the tolerance. Take each event once:
+     * XipSign sends one that isn't taken again, with the same webhook-id.
+     *
+     * @param string                         $body             the request's body as it came: a body
+     *                                                         parsed as JSON and written again isn't
+     *                                                         the one XipSign signed
+     * @param array<string, string|string[]> $headers          the request's headers, their names in
+     *                                                         any case
+     * @param string|string[]                $secret           the webhook's signing secret, whsec_...,
+     *                                                         or each of them while you hold two
+     * @param int                            $toleranceSeconds how far webhook-timestamp may be from
+     *                                                         now, in seconds, either way, 0 or more
+     *
+     * @throws WebhookVerificationException where it refuses the request, its reason saying why
+     */
+    public static function verifyWebhook(
+        string $body,
+        array $headers,
+        #[\SensitiveParameter] string|array $secret,
+        int $toleranceSeconds = self::WEBHOOK_TOLERANCE_SECONDS,
+    ): WebhookEvent {
+        return WebhookCheck::verify(time(), $body, $headers, $secret, $toleranceSeconds);
     }
 
     /**
