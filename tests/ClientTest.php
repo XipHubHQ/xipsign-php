@@ -1,9 +1,10 @@
 <?php
 
-// The client: it starts only with a key a header can carry, sends its key to the API alone, keeps
-// it out of everything printed, follows no redirect, reads what the API answers, refuses an answer
-// that lacks a member, and answers a failure with one error, which keeps the API's refusal and the
-// status and nothing else of an answer. What the API checks of a request is left to the API.
+// The client: it starts only with a key a header can carry, sends its key to the API alone, through
+// no proxy over http, keeps it out of everything printed, follows no redirect, reads what the API
+// answers, refuses an answer that lacks a member, and answers a failure with one error, which keeps
+// the API's refusal and the status and nothing else of an answer. What the API checks of a request
+// is left to the API.
 
 declare(strict_types=1);
 
@@ -223,6 +224,39 @@ final class ClientTest extends TestCase
 
             self::assertSame($address . '/envelopes/' . self::ID, (string) $standIn->requests[0]->getUri());
             self::assertFalse($standIn->requests[0]->hasHeader('Authorization'), $address);
+        }
+    }
+
+    public function testOverHttpTheClientUsesNoProxyAndOverHttpsTheEnvironmentsOwn(): void
+    {
+        // A proxy the environment names would carry the key over http in the clear, so a client on
+        // this machine's http asks Guzzle for none. Over https a proxy only tunnels, and the
+        // environment's is kept.
+        $proxy = 'http://proxy.example.com:3128';
+        $kept = [];
+        foreach (['HTTP_PROXY', 'HTTPS_PROXY'] as $name) {
+            $kept[$name] = [getenv($name), $_SERVER[$name] ?? null];
+            putenv("$name=$proxy");
+            $_SERVER[$name] = $proxy;
+        }
+        try {
+            $local = StandIn::answering(200, self::example('getEnvelope'));
+            $remote = StandIn::answering(200, self::example('getEnvelope'));
+
+            $local->client(baseUrl: 'http://localhost:8080')->getEnvelope(self::ID);
+            $remote->client()->getEnvelope(self::ID);
+
+            self::assertSame('', $local->options[0]['proxy']);
+            self::assertSame($proxy, $remote->options[0]['proxy']['https']);
+        } finally {
+            foreach ($kept as $name => [$environment, $server]) {
+                putenv($environment === false ? $name : "$name=$environment");
+                if ($server === null) {
+                    unset($_SERVER[$name]);
+                } else {
+                    $_SERVER[$name] = $server;
+                }
+            }
         }
     }
 

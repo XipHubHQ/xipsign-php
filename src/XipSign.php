@@ -57,13 +57,19 @@ class XipSign extends XipSignApi
 
         $address = self::address($baseUrl ?? ApiVersion::ORIGIN);
         $origin = $address->getScheme() . '://' . $address->getAuthority();
-        $sending = new Client([
+        $options = [
             'handler' => HandlerStack::create(new Signer($this->transport(), $origin, $apiKey)),
             'allow_redirects' => false,
             'timeout' => $timeout,
-        ]);
+        ];
+        // Over http the key goes in the clear, so no proxy the environment names may carry it. An
+        // empty proxy is none: Guzzle reads none from the environment then, and pins cURL's to none.
+        // Over https a proxy only tunnels, and the environment's is used.
+        if ($address->getScheme() === 'http') {
+            $options['proxy'] = '';
+        }
 
-        parent::__construct($sending, (new Configuration())->setHost((string) $address));
+        parent::__construct(new Client($options), (new Configuration())->setHost((string) $address));
     }
 
     /**
