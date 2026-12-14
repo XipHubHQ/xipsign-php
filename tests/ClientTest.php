@@ -2,9 +2,9 @@
 
 // The client: it starts only with a key a header can carry, sends its key to the API alone, through
 // no proxy over http, keeps it out of everything printed, follows no redirect, reads what the API
-// answers, refuses an answer that lacks a member, and answers a failure with one error, which keeps
-// the API's refusal and the status and nothing else of an answer. What the API checks of a request
-// is left to the API.
+// answers, refuses an answer that lacks a member or holds one of another type, and answers a
+// failure with one error, which keeps the API's refusal and the status and nothing else of an
+// answer. What the API checks of a request is left to the API.
 
 declare(strict_types=1);
 
@@ -372,6 +372,7 @@ final class ClientTest extends TestCase
             '<html>signature=example</html>',
             '{"message":"signature=example"}',
             '{"error":{"code":"signature=example"}}',
+            '{"error":{"code":1,"message":true,"request_id":5}}',
             self::REFUSAL . ' signature=example',
         ];
         foreach ([301, 302, 304, 307, 400, 401, 404, 418, 429, 500, 502, 503] as $status) {
@@ -548,6 +549,48 @@ final class ClientTest extends TestCase
 
             self::assertSame(Messages::ANSWER_UNREADABLE, $failure->getMessage());
             self::assertSame(["'title' can't be null"], self::envelopeWith($change)->listInvalidProperties());
+        }
+    }
+
+    public function testAnAnswerWithAMemberOfAnotherTypeIsRefused(): void
+    {
+        // The generator's reader alone reads each as a value: "2048" as a size, "false" as true,
+        // "tomorrow" as a time, February 31 as March 3, 5 as a title, a text of JSON as a model and
+        // a null as a recipient.
+        $changes = [
+            'a size as text' => ['getEnvelope', static function (array &$members): void {
+                $members['documents'][0]['size_bytes'] = '2048';
+            }],
+            'false as text' => ['listEnvelopes', static function (array &$members): void {
+                $members['has_more'] = 'false';
+            }],
+            'a time as a word' => ['getEnvelope', static function (array &$members): void {
+                $members['created_at'] = 'tomorrow';
+            }],
+            'a day its month lacks' => ['getEnvelope', static function (array &$members): void {
+                $members['expires_at'] = '2026-02-31T00:00:00Z';
+            }],
+            'a title as a number' => ['getEnvelope', static function (array &$members): void {
+                $members['title'] = 5;
+            }],
+            'a model as a text of JSON' => ['getEnvelope', static function (array &$members): void {
+                $members['sealed_copy'] = json_encode($members['sealed_copy'], JSON_THROW_ON_ERROR);
+            }],
+            'a null in a list' => ['getEnvelope', static function (array &$members): void {
+                $members['recipients'][] = null;
+            }],
+        ];
+        $calls = [
+            'getEnvelope' => static fn (XipSign $client) => $client->getEnvelope(self::ID),
+            'listEnvelopes' => static fn (XipSign $client) => $client->listEnvelopes(),
+        ];
+        foreach ($changes as $name => [$operation, $change]) {
+            $standIn = StandIn::answering(200, self::with(self::example($operation), $change));
+
+            $failure = self::failureOf(static fn () => $calls[$operation]($standIn->client()));
+
+            self::assertSame(Messages::ANSWER_UNREADABLE, $failure->getMessage(), $name);
+            self::assertSame(200, $failure->getCode(), $name);
         }
     }
 

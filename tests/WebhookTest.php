@@ -181,6 +181,31 @@ final class WebhookTest extends TestCase
         self::assertSame(WebhookVerificationReason::SecretInvalid, self::reasonOf($body, $headers, []));
     }
 
+    public function testASignedEventWithAMemberOfAnotherTypeIsRefusedAsNoEvent(): void
+    {
+        $key = str_repeat('k', 32);
+        $secret = 'whsec_' . base64_encode($key);
+        $changes = [
+            'a time as a word' => static function (array &$event): void {
+                $event['created_at'] = 'tomorrow';
+            },
+            "an envelope's title as a number" => static function (array &$event): void {
+                $event['data']['title'] = 5;
+            },
+        ];
+        foreach ($changes as $name => $change) {
+            $event = json_decode(self::takenBody(), true, 512, JSON_THROW_ON_ERROR);
+            $change($event);
+            $body = json_encode($event, JSON_THROW_ON_ERROR);
+
+            self::assertSame(
+                WebhookVerificationReason::BodyInvalid,
+                self::reasonOf($body, self::signedAt(time(), $key, $body), $secret),
+                $name,
+            );
+        }
+    }
+
     public function testASecretThatIsNoStringOrAHeaderOfNoStringIsRefusedAsNone(): void
     {
         // An array in PHP holds a value of any type: a secret that isn't a string is no secret, and a
