@@ -1,0 +1,3 @@
+# Composer's installed packages, and PHPUnit's cache.
+vendor/
+.phpunit.cache/

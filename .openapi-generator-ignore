@@ -1,0 +1,13 @@
+# What openapi-generator would write that the repository keeps as its own or doesn't keep: the
+# README, composer.json and .gitignore are the repository's own, and the generator's style and test
+# settings, CI files, push script, docs and specs aren't kept.
+README.md
+composer.json
+.gitignore
+.php-cs-fixer.dist.php
+.travis.yml
+.gitlab-ci.yml
+phpunit.xml.dist
+git_push.sh
+docs/**
+test/**

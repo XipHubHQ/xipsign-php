@@ -1,0 +1,397 @@
+<?php
+
+declare(strict_types=1);
+
+// Cuts from the doc comments of the PHP files openapi-generator writes what says nothing of the SDK.
+// A file's header keeps the API document's title and version alone, and the comment over a class
+// loses the generator's tags. Over each public member, a line goes where it says the member's name
+// back, where it is a tag with no words whose type the signature declares, and where it links PHP's
+// manual, as over jsonSerialize; and words go where they say whether an argument is required, or its
+// default, which the signature shows, or what a name is for. Comments over a protected or private
+// member, or in a function's body, stay as the generator writes them. scripts/generate.sh runs it
+// over every PHP file the generator wrote:
+//
+//     php scripts/comments.php <title> <version> <file>...
+//
+// It writes nothing where a file's header or a class's comment isn't as the generator writes it, or
+// where no file holds what one of its cuts is for, so that a generator that writes them another way
+// is looked at first.
+
+const CUTS = ['constructor', 'operation', 'optional', 'name', 'signature', 'purpose', 'weight', 'link'];
+
+// The generator's tags, in a file's first comment and the comment over its class.
+const TAG = '~\A \* (?:@category Class|@package +[A-Za-z\\\\]+|@author +OpenAPI Generator team|@link +https://openapi-generator\.tech)\z~';
+
+// Words on what a name is for, or when it is used.
+const PURPOSES = [
+    ' Used for (de)serialization',
+    ' (for serialization of requests)',
+    ' (for deserialization of responses)',
+    ' (during deserialization)',
+    ', for mTLS',
+];
+
+// A link to PHP's manual, which says none of what a member is, takes, does or returns.
+const LINKS = ['@link https://www.php.net/manual/en/jsonserializable.jsonserialize.php'];
+
+// HeaderSelector::getNextWeight's comment: why its weights fall as they do, a caveat and a hedge go,
+// and what it does past 28 Accept headers stays.
+const WEIGHT = [
+    "     * The resulting quality codes are closer to the average \"normal\" usage of them (like \"q=0.9\", \"q=0.8\" and so on), but it only works\n"
+        . "     * if there is a maximum of 28 \"Accept\" headers. If we have more than that (which is extremely unlikely), then we fall back to a 1-by-1\n"
+        . "     * decrement rule, which will result in quality codes like \"q=0.999\", \"q=0.998\" etc.\n"
+        => "     * If we have more than 28 \"Accept\" headers, then we fall back to a 1-by-1 decrement rule, which will result in quality codes\n"
+        . "     * like \"q=0.999\", \"q=0.998\" etc.\n",
+    ' (will be divided by 1000 to build the quality value)' => '',
+];
+
+if ($argc < 4) {
+    fail('Run it as: php scripts/comments.php <title> <version> <file>...');
+}
+[, $title, $version] = $argv;
+$fired = array_fill_keys(CUTS, 0);
+$cut = [];
+foreach (array_slice($argv, 3) as $file) {
+    $text = file_get_contents($file);
+    if ($text === false) {
+        fail("$file can't be read.");
+    }
+    $class = basename($file, '.php');
+    $text = file_header($text, $class, $title, $version, $file);
+    $text = class_comment($text, $class, $file);
+    $cut[$file] = members($text, $file, $fired);
+}
+foreach ($fired as $name => $count) {
+    if ($count === 0) {
+        fail("No file holds what the $name cut is for: see how openapi-generator writes it now.");
+    }
+}
+foreach ($cut as $file => $text) {
+    foreach (['openapi-generator', 'OpenAPI Generator', 'Openapi Generator', 'Class Doc Comment', 'No description provided', '@author', '@category', '@package'] as $word) {
+        if (str_contains($text, $word)) {
+            fail("$file still holds \"$word\": see how to cut it.");
+        }
+    }
+}
+foreach ($cut as $file => $text) {
+    if (file_put_contents($file, $text) === false) {
+        fail("$file can't be written.");
+    }
+}
+
+function fail(string $why): never
+{
+    fwrite(STDERR, $why . "\n");
+    exit(1);
+}
+
+// The file's three comments over its namespace, the generator's header, its words on the document
+// and its mark, become one: the document's title and version.
+function file_header(string $text, string $class, string $title, string $version, string $file): string
+{
+    $comment = '/\*\*\n(?: \*[^\n]*\n)*? \*/';
+    $pattern = '~\A<\?php\n(' . $comment . ')\n\n(' . $comment . ')\n\n(' . $comment . ')\n\n(?=namespace )~';
+    if (preg_match($pattern, $text, $m) !== 1) {
+        fail("$file doesn't open with the generator's three comments: see how to cut its header.");
+    }
+    $lines = explode("\n", $m[1]);
+    if ($lines[1] !== " * $class") {
+        fail("$file's header doesn't name $class: see how to cut it.");
+    }
+    foreach (array_slice($lines, 2, -1) as $line) {
+        if ($line !== ' *' && preg_match(TAG, $line) !== 1) {
+            fail("$file's header holds a line this script doesn't know: $line");
+        }
+    }
+    $about = "/**\n * $title\n *\n"
+        . " * No description provided (generated by Openapi Generator https://github.com/openapitools/openapi-generator)\n *\n"
+        . " * The version of the OpenAPI document: $version\n * Generated by: https://openapi-generator.tech\n";
+    if (!str_starts_with($m[2], $about)
+        || preg_match('~\A \* Generator version: [0-9]+\.[0-9]+\.[0-9]+\n \*/\z~', substr($m[2], strlen($about))) !== 1) {
+        fail("$file's header doesn't say what this script knows of the document: see how to cut it.");
+    }
+    $mark = "/**\n * NOTE: This class is auto generated by OpenAPI Generator (https://openapi-generator.tech).\n"
+        . " * https://openapi-generator.tech\n * Do not edit the class manually.\n */";
+    if ($m[3] !== $mark) {
+        fail("$file's header doesn't hold the generator's mark as this script knows it: see how to cut it.");
+    }
+
+    return "<?php\n/**\n * $title\n *\n * The version of the OpenAPI document: $version\n */\n\n" . substr($text, strlen($m[0]));
+}
+
+// The comment over the class loses the generator's tags and the line that says the class's name
+// back; where nothing is left, the comment goes.
+function class_comment(string $text, string $class, string $file): string
+{
+    $pattern = '~^/\*\*\n(?: \*[^\n]*\n)*? \*/\n(?=(?:abstract |final )?(?:class|interface) ' . preg_quote($class, '~') . '\b)~m';
+    if (preg_match_all($pattern, $text, $m, PREG_OFFSET_CAPTURE) !== 1) {
+        fail("$file doesn't hold one comment over $class: see how to cut it.");
+    }
+    [$comment, $at] = $m[0][0];
+    $kept = [];
+    foreach (array_slice(explode("\n", rtrim($comment, "\n")), 1, -1) as $line) {
+        if ($line === " * $class Class Doc Comment" || preg_match(TAG, $line) === 1) {
+            continue;
+        }
+        if (!in_array($line, [' *', ' * @implements \ArrayAccess<string, mixed>', ' * Interface abstracting model access.'], true)) {
+            fail("The comment over $class in $file holds a line this script doesn't know: $line");
+        }
+        $kept[] = $line;
+    }
+    $kept = tidy($kept);
+
+    return substr_replace($text, $kept === [] ? '' : "/**\n" . implode("\n", $kept) . "\n */\n", $at, strlen($comment));
+}
+
+// Each comment over a public member, as cut_comment cuts it.
+function members(string $text, string $file, array &$fired): string
+{
+    $lines = explode("\n", $text);
+    $out = [];
+    for ($i = 0, $n = count($lines); $i < $n; $i++) {
+        if ($lines[$i] !== '    /**') {
+            $out[] = $lines[$i];
+            continue;
+        }
+        $end = $i;
+        while ($end < $n && preg_match('~\A\s*\*/\z~', $lines[$end]) !== 1) {
+            $end++;
+        }
+        if ($end === $n) {
+            fail("A comment in $file doesn't end: see how to cut it.");
+        }
+        $at = $end + 1;
+        while ($at < $n && preg_match('~\A\s*#\[~', $lines[$at]) === 1) {
+            $at++;
+        }
+        $member = member_at($lines, $at, $file);
+        $comment = array_slice($lines, $i, $end - $i + 1);
+        array_push($out, ...($member === null ? $comment : cut_comment($comment, $member, $file, $fired)));
+        $i = $end;
+    }
+
+    return implode("\n", $out);
+}
+
+/**
+ * The member a comment sits over, by its name and, for a function, the types its signature declares;
+ * null where the member isn't public.
+ *
+ * @param list<string> $lines
+ * @return array{name: string, function: bool, params: array<string, ?string>, returns: ?string}|null
+ */
+function member_at(array $lines, int $at, string $file): ?array
+{
+    $line = $lines[$at] ?? '';
+    $hidden = '~\b(?:protected|private)\b~';
+    // The generator indents a member by four spaces, and setCertFile by five.
+    if (preg_match('~\A {4,5}((?:(?:public|protected|private|static|abstract|final)\s+)*)function\s+&?(\w+)\s*\(~', $line, $m) === 1) {
+        if (preg_match($hidden, $m[1]) === 1) {
+            return null;
+        }
+        $signature = implode("\n", array_slice($lines, $at, 40));
+        $open = strpos($signature, '(', strpos($signature, $m[2]));
+        $depth = 0;
+        for ($close = $open; $close < strlen($signature); $close++) {
+            if ($signature[$close] === '(') {
+                $depth++;
+            } elseif ($signature[$close] === ')' && --$depth === 0) {
+                break;
+            }
+        }
+        if ($depth !== 0) {
+            fail("The signature of {$m[2]} in $file doesn't close: see how to read it.");
+        }
+        $params = [];
+        foreach (explode(',', substr($signature, $open + 1, $close - $open - 1)) as $param) {
+            $param = trim(explode('=', $param, 2)[0]);
+            if ($param === '') {
+                continue;
+            }
+            if (preg_match('~\A(?:#\[[^\]]*\]\s*)*(.*?)\s*&?(?:\.\.\.)?\$(\w+)\z~s', $param, $p) !== 1) {
+                fail("A parameter of {$m[2]} in $file isn't one this script reads: $param");
+            }
+            $params[$p[2]] = $p[1] === '' ? null : $p[1];
+        }
+        $returns = preg_match('~\A\s*:\s*([^\s{;]+)~', substr($signature, $close + 1), $r) === 1 ? $r[1] : null;
+
+        return ['name' => $m[2], 'function' => true, 'params' => $params, 'returns' => $returns];
+    }
+    if (preg_match('~\A {4,5}((?:(?:public|protected|private|final)\s+)*)const\s+(\w+)~', $line, $m) === 1
+        || preg_match('~\A {4,5}((?:(?:public|protected|private|static|readonly|var)\s+)+)(?:[?\w\\\\|]+\s+)?\$(\w+)~', $line, $m) === 1) {
+        return preg_match($hidden, $m[1]) === 1 ? null : ['name' => $m[2], 'function' => false, 'params' => [], 'returns' => null];
+    }
+    fail("A comment in $file sits over \"" . trim($line) . "\", which isn't a member this script knows: see what it says.");
+}
+
+/**
+ * A public member's comment, cut.
+ *
+ * @param list<string> $comment the comment's lines, its first and its last among them
+ * @param array{name: string, function: bool, params: array<string, ?string>, returns: ?string} $member
+ * @return list<string> the lines kept, none where nothing of the comment is left
+ */
+function cut_comment(array $comment, array $member, string $file, array &$fired): array
+{
+    $text = implode("\n", $comment) . "\n";
+    if ($member['function'] && $member['name'] === 'getNextWeight') {
+        foreach (WEIGHT as $old => $new) {
+            if (substr_count($text, $old) !== 1) {
+                fail("getNextWeight's comment in $file isn't as the generator writes it: see what to cut.");
+            }
+            $text = str_replace($old, $new, $text);
+        }
+        $fired['weight']++;
+    }
+    $lines = explode("\n", rtrim($text, "\n"));
+    $last = count($lines) - 1;
+    $kept = [];
+    for ($k = 1; $k < $last; $k++) {
+        if (preg_match('~\A(\s*\*)(?: (.*))?\z~', $lines[$k], $m) !== 1) {
+            fail("A comment in $file holds a line that doesn't start with *: {$lines[$k]}");
+        }
+        $words = $m[2] ?? '';
+        $left = cut_words($words, $member, $lines[$k + 1], $file, $fired);
+        if ($left === $words) {
+            $kept[] = $lines[$k];
+        } elseif ($left !== null) {
+            $kept[] = $left === '' ? $m[1] : $m[1] . ' ' . $left;
+        }
+    }
+    $kept = tidy($kept);
+
+    return $kept === [] ? [] : [$lines[0], ...$kept, $lines[$last]];
+}
+
+// A line's words once its cuts are made, or null where the line goes.
+function cut_words(string $words, array $member, string $next, string $file, array &$fired): ?string
+{
+    if ($member['function'] && $member['name'] === '__construct' && $words === 'Constructor') {
+        $fired['constructor']++;
+
+        return null;
+    }
+    if ($member['function'] && $words === 'Operation ' . $member['name']) {
+        $fired['operation']++;
+
+        return null;
+    }
+    if (in_array($words, LINKS, true)) {
+        $fired['link']++;
+
+        return null;
+    }
+    foreach (PURPOSES as $purpose) {
+        if (str_contains($words, $purpose)) {
+            $words = str_replace($purpose, '', $words);
+            $fired['purpose']++;
+        }
+    }
+    if (preg_match('~\A(@param\s+(\S+)\s+&?(?:\.\.\.)?\$(\w+))(\s*)(.*)\z~', $words, $p) === 1) {
+        $said = said($p[5], $p[3], $fired);
+        $declared = $member['params'][$p[3]] ?? null;
+        if ($said === '' && $declared !== null && same_type($p[2], $declared)) {
+            $fired['signature']++;
+
+            return null;
+        }
+        if ($said !== trim($p[5])) {
+            no_more($next, $file);
+            $words = $p[1] . ($said === '' ? '' : $p[4] . $said);
+        }
+    } elseif (preg_match('~\A(@return\s+(\S+))(\s*)(.*)\z~', $words, $p) === 1) {
+        $said = $p[4];
+        if ($said !== '' && letters($said) === letters((string) preg_replace('~\A(?:get|is|has)(?=[A-Z])~', '', $member['name']))) {
+            $fired['name']++;
+            $said = '';
+        }
+        if ($said === '' && $member['returns'] !== null && same_type($p[2], $member['returns'])) {
+            $fired['signature']++;
+
+            return null;
+        }
+        if ($said !== $p[4]) {
+            no_more($next, $file);
+            $words = $p[1];
+        }
+    }
+
+    return $words;
+}
+
+// A tag's words once those the signature shows, whether the argument is required and its default,
+// and those that say its name back are cut.
+function said(string $said, string $name, array &$fired): string
+{
+    $left = trim((string) preg_replace('~\s*\((?:required|optional|Optional)(?:, default to [^)]*)?\)~', '', $said, -1, $count));
+    if ($count > 0) {
+        $fired['optional']++;
+    }
+    if ($left !== '' && letters($left) === letters($name)) {
+        $fired['name']++;
+
+        return '';
+    }
+
+    return $left;
+}
+
+function letters(string $words): string
+{
+    return strtolower((string) preg_replace('~[^A-Za-z0-9]~', '', $words));
+}
+
+// Whether a tag's type is the one the signature declares, whatever its case, its nullability or a
+// leading backslash.
+function same_type(string $tagged, string $declared): bool
+{
+    return types($tagged) === types($declared);
+}
+
+/** @return list<string> */
+function types(string $type): array
+{
+    $names = [];
+    foreach (explode('|', str_replace('?', '', $type)) as $name) {
+        $name = strtolower(ltrim(trim($name), '\\'));
+        $name = ['boolean' => 'bool', 'integer' => 'int', 'double' => 'float'][$name] ?? $name;
+        if ($name !== '' && $name !== 'null') {
+            $names[$name] = true;
+        }
+    }
+    $names = array_keys($names);
+    sort($names);
+
+    return $names;
+}
+
+// Stops where a tag whose words are cut goes on in the line under it.
+function no_more(string $next, string $file): void
+{
+    if (preg_match('~\A\s*\*\s+[^\s@]~', $next) === 1) {
+        fail("A tag in $file whose words are cut goes on under it, in \"" . trim($next) . "\": see how to cut it.");
+    }
+}
+
+/**
+ * A comment's lines with no blank line at either end, nor two together.
+ *
+ * @param list<string> $lines
+ * @return list<string>
+ */
+function tidy(array $lines): array
+{
+    $kept = [];
+    foreach ($lines as $line) {
+        $blank = preg_match('~\A\s*\*\z~', $line) === 1;
+        if ($blank && ($kept === [] || preg_match('~\A\s*\*\z~', $kept[count($kept) - 1]) === 1)) {
+            continue;
+        }
+        $kept[] = $line;
+    }
+    while ($kept !== [] && preg_match('~\A\s*\*\z~', $kept[count($kept) - 1]) === 1) {
+        array_pop($kept);
+    }
+
+    return $kept;
+}

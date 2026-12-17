@@ -1,0 +1,30 @@
+# openapi-generator 7.17.0's settings for the SDK, which scripts/generate.sh passes it with the
+# document scripts/sdk-document.jq writes and the template in templates/. The client is Guzzle 7's.
+# What Composer publishes, the package's name, its license and its support links, is
+# composer.json's alone: the generator writes those only into files the repository doesn't keep.
+library: guzzle
+# The SDK's version, which the generator writes into the user agent each request names.
+# scripts/gates.sh holds httpUserAgent to it, so each release names it in both, and its tag.
+artifactVersion: 0.1.0
+httpUserAgent: xipsign-php/0.1.0
+# The SDK's PHP namespace, named here alone: the generator writes the API in its Api namespace and
+# the models in its Model namespace, scripts/generate.sh writes ApiVersion.php in it, and
+# scripts/build.php holds the namespace composer.json loads from src/ to it.
+invokerPackage: XipHub\XipSign\Sdk
+srcBasePath: src
+# A request's parameters and a model's members are camelCase, as PHP's named arguments read them.
+variableNamingConvention: camelCase
+hideGenerationTimestamp: true
+globalProperties:
+  apiTests: 'false'
+  modelTests: 'false'
+  apiDocs: 'false'
+  modelDocs: 'false'
+# Each shape written inside another keeps a type of its own, named for where it is.
+inlineSchemaOptions:
+  SKIP_SCHEMA_REUSE: 'true'
+# PHP has an Error of its own: the API's refusal is ApiError.
+modelNameMappings:
+  Error: ApiError
+inlineSchemaNameMappings:
+  Error_error: ApiErrorObject
