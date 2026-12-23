@@ -34,7 +34,8 @@ class EnvelopeCreatedRecipientsInner implements ModelInterface, ArrayAccess, \Js
         'order' => 'int',
         'name' => 'string',
         'email' => 'string',
-        'role' => 'string'
+        'role' => 'string',
+        'hostEmail' => 'string'
     ];
 
     /**
@@ -49,7 +50,8 @@ class EnvelopeCreatedRecipientsInner implements ModelInterface, ArrayAccess, \Js
         'order' => 'int64',
         'name' => null,
         'email' => 'email',
-        'role' => null
+        'role' => null,
+        'hostEmail' => 'email'
     ];
 
     /**
@@ -62,7 +64,8 @@ class EnvelopeCreatedRecipientsInner implements ModelInterface, ArrayAccess, \Js
         'order' => false,
         'name' => false,
         'email' => false,
-        'role' => false
+        'role' => false,
+        'hostEmail' => true
     ];
 
     /**
@@ -149,7 +152,8 @@ class EnvelopeCreatedRecipientsInner implements ModelInterface, ArrayAccess, \Js
         'order' => 'order',
         'name' => 'name',
         'email' => 'email',
-        'role' => 'role'
+        'role' => 'role',
+        'hostEmail' => 'host_email'
     ];
 
     /**
@@ -162,7 +166,8 @@ class EnvelopeCreatedRecipientsInner implements ModelInterface, ArrayAccess, \Js
         'order' => 'setOrder',
         'name' => 'setName',
         'email' => 'setEmail',
-        'role' => 'setRole'
+        'role' => 'setRole',
+        'hostEmail' => 'setHostEmail'
     ];
 
     /**
@@ -175,7 +180,8 @@ class EnvelopeCreatedRecipientsInner implements ModelInterface, ArrayAccess, \Js
         'order' => 'getOrder',
         'name' => 'getName',
         'email' => 'getEmail',
-        'role' => 'getRole'
+        'role' => 'getRole',
+        'hostEmail' => 'getHostEmail'
     ];
 
     /**
@@ -241,6 +247,7 @@ class EnvelopeCreatedRecipientsInner implements ModelInterface, ArrayAccess, \Js
         $this->setIfExists('name', $data ?? [], null);
         $this->setIfExists('email', $data ?? [], null);
         $this->setIfExists('role', $data ?? [], null);
+        $this->setIfExists('hostEmail', $data ?? [], null);
     }
 
     /**
@@ -307,6 +314,9 @@ class EnvelopeCreatedRecipientsInner implements ModelInterface, ArrayAccess, \Js
         }
         if ($this->container['role'] === null) {
             $invalidProperties[] = "'role' can't be null";
+        }
+        if ($this->container['hostEmail'] === null && !$this->isNullableSetToNull('hostEmail')) {
+            $invalidProperties[] = "'hostEmail' is missing";
         }
         return $invalidProperties;
     }
@@ -438,6 +448,40 @@ class EnvelopeCreatedRecipientsInner implements ModelInterface, ArrayAccess, \Js
     public function setRole($role)
     {
         $this->container['role'] = $role;
+
+        return $this;
+    }
+
+    /**
+     * Gets hostEmail
+     *
+     * @return string
+     */
+    public function getHostEmail()
+    {
+        return $this->container['hostEmail'];
+    }
+
+    /**
+     * Sets hostEmail
+     *
+     * @param string $hostEmail
+     *
+     * @return self
+     */
+    public function setHostEmail($hostEmail)
+    {
+        if (is_null($hostEmail)) {
+            array_push($this->openAPINullablesSetToNull, 'hostEmail');
+        } else {
+            $nullablesSetToNull = $this->getOpenAPINullablesSetToNull();
+            $index = array_search('hostEmail', $nullablesSetToNull);
+            if ($index !== FALSE) {
+                unset($nullablesSetToNull[$index]);
+                $this->setOpenAPINullablesSetToNull($nullablesSetToNull);
+            }
+        }
+        $this->container['hostEmail'] = $hostEmail;
 
         return $this;
     }

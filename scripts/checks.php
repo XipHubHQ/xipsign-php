@@ -21,12 +21,13 @@ declare(strict_types=1);
 //     php scripts/checks.php <placeholders> <nullable> <api> <interface> <model>...
 //
 // where <placeholders> is how many the paths of the document's operations hold, and <nullable> the
-// names, joined by commas, of the required members whose schema in the document holds null. It
-// writes nothing where a check isn't one it knows, where a path's check isn't kept as often as the
-// paths hold a placeholder, where no file holds what one of its cuts is for, or where the members
-// the models check as ones that may be null aren't the ones the document names.
+// names of the required members whose schema in the document holds null, each with how many schemas
+// hold it so, as name:count, joined by commas. It writes nothing where a check isn't one it knows,
+// where a path's check isn't kept as often as the paths hold a placeholder, where no file holds what
+// one of its cuts is for, or where the members the models check as ones that may be null aren't the
+// ones the document names, as often as it names them.
 
-const CUTS = ['required', 'pattern', 'length', 'range', 'null', 'enum', 'listed enum'];
+const CUTS = ['required', 'pattern', 'length', 'range', 'null', 'enum', 'listed enum', 'enum of a list'];
 
 if ($argc < 6) {
     fail('Run it as: php scripts/checks.php <placeholders> <nullable> <api> <interface> <model>...');
@@ -55,13 +56,22 @@ foreach ($cut as $name => $count) {
         fail("No file holds what the $name cut is for: see how openapi-generator writes it now.");
     }
 }
-$named = $nullable === '' ? [] : explode(',', $nullable);
-$missing = array_values(array_unique($missing));
-sort($named);
-sort($missing);
-if ($missing !== $named) {
-    fail('The models check as members that may be null ' . (implode(', ', $missing) ?: 'none') . ', where the document names '
-        . (implode(', ', $named) ?: 'none') . ': see how openapi-generator reads a schema that holds null.');
+$named = [];
+foreach ($nullable === '' ? [] : explode(',', $nullable) as $one) {
+    [$name, $count] = explode(':', $one);
+    $named[$name] = (int) $count;
+}
+$found = array_count_values($missing);
+ksort($named);
+ksort($found);
+if ($found !== $named) {
+    $shown = static fn (array $members): string => implode(', ', array_map(
+        static fn (string $name, int $count): string => "$name ($count)",
+        array_keys($members),
+        $members,
+    )) ?: 'none';
+    fail('The models check as members that may be null ' . $shown($found) . ', where the document names '
+        . $shown($named) . ': see how openapi-generator reads a schema that holds null.');
 }
 foreach ($files as $file => $text) {
     if (file_put_contents($file, $text) === false) {
@@ -89,8 +99,14 @@ function read(string $file): string
 // function that builds it and its path: each goes, but the one of a path's id.
 function calls(string $text, string $api, array &$cut, int &$kept): string
 {
+    // The operations, each by its method with the HTTP answer: a request is built by the operation's
+    // name and "Request", which an operation's own name may end in too, as getSigningRequest does.
+    if (preg_match_all('~^    public function (\w+)WithHttpInfo\(~m', $text, $operations) === 0) {
+        fail("$api holds no operation as this script knows one: see how to find them.");
+    }
+    $builder = 'public function (' . implode('|', $operations[1]) . ')Request\(';
     $text = preg_replace_callback(
-        '~^(    public function (\w+)Request\([^\n]*\)\n    \{\n)(.*?)^(        \$resourcePath = \'([^\'\n]*)\';\n)~ms',
+        '~^(    ' . $builder . '[^\n]*\)\n    \{\n)(.*?)^(        \$resourcePath = \'([^\'\n]*)\';\n)~ms',
         static function (array $m) use ($api, &$cut, &$kept): string {
             [, $head, $operation, $checks, $tail, $path] = $m;
             $required = '~\A        // verify the required parameter \'(\w+)\' is set\n'
@@ -146,7 +162,7 @@ function calls(string $text, string $api, array &$cut, int &$kept): string
         -1,
         $built,
     );
-    if ($built === 0 || $built !== preg_match_all('~^    public function \w+Request\(~m', $text)) {
+    if ($built !== count($operations[1]) || $built !== preg_match_all('~^    ' . $builder . '~m', $text)) {
         fail("$api doesn't build each request as this script knows: see how to cut its checks.");
     }
     if (preg_match_all('~InvalidArgumentException\(~', $text) !== $kept) {
@@ -182,7 +198,17 @@ function model(string $text, string $model, array &$cut, array &$missing): strin
         . '                implode\("\', \'", \$allowedValues\)\n'
         . '            \);\n'
         . '        \}\n~m';
-    foreach (['null' => $null, 'enum' => $enum, 'listed enum' => $listed] as $name => $pattern) {
+    // A list's setter checks each of its values at once, as the events a webhook is made for.
+    $each = '~^        \$allowedValues = \$this->get\w+AllowableValues\(\);\n'
+        . '        if \(array_diff\(\$(\w+), \$allowedValues\)\) \{\n'
+        . '            throw new \\\\InvalidArgumentException\(\n'
+        . '                sprintf\(\n'
+        . '                    "Invalid value for \'\1\', must be one of \'%s\'",\n'
+        . '                    implode\("\', \'", \$allowedValues\)\n'
+        . '                \)\n'
+        . '            \);\n'
+        . '        \}\n~m';
+    foreach (['null' => $null, 'enum' => $enum, 'listed enum' => $listed, 'enum of a list' => $each] as $name => $pattern) {
         $text = preg_replace($pattern, '', $text, -1, $count);
         $cut[$name] += $count;
     }

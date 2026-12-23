@@ -66,7 +66,8 @@ final class Contract
     }
 
     /**
-     * The operations the SDK offers: each one an org's API key calls, by the document's security.
+     * The operations the SDK offers: each one an org's API key calls, or a connected app's access
+     * token, by the document's security.
      *
      * @return list<array<string, mixed>>
      */
@@ -74,7 +75,7 @@ final class Contract
     {
         return array_values(array_filter(
             $this->operations,
-            static fn (array $operation) => $operation['takesKey'],
+            static fn (array $operation) => $operation['takesKey'] || $operation['takesToken'],
         ));
     }
 
@@ -372,6 +373,7 @@ final class Contract
             'method' => strtoupper($method),
             'path' => $route,
             'takesKey' => self::written($security) === '[{"bearerAuth":[]}]',
+            'takesToken' => self::written($security) === '[{"appToken":[]}]',
             'parameters' => $parameters,
             'names' => $names[1],
             'pattern' => $pattern,

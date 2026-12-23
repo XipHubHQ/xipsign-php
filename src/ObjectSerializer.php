@@ -79,7 +79,7 @@ class ObjectSerializer
                     $values[$property] = self::sanitizeForSerialization($value);
                 }
             }
-            return (object)$values;
+            return method_exists($data, "asWritten") ? $data->asWritten((object)$values) : (object)$values;
         } else {
             return (string)$data;
         }
@@ -481,6 +481,9 @@ class ObjectSerializer
 
             /** @var ModelInterface $instance */
             $instance = new $class();
+            if (method_exists($instance, "asAnswered") && $data instanceof \stdClass) {
+                $data = $instance->asAnswered($data);
+            }
             foreach ($instance::openAPITypes() as $property => $type) {
                 $propertySetter = $instance::setters()[$property];
 

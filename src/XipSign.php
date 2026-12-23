@@ -14,10 +14,11 @@ use XipHub\XipSign\Sdk\Model\WebhookEvent;
 
 /**
  * Calls XipSign's API, and checks that a webhook came from XipSign. Each operation of the API is a
- * method of the client, named by its operation id. Each request it sends to the API carries your key
- * as a bearer token and names API_VERSION in its Xip-Version header. A call that makes something
- * takes the Idempotency-Key you make; the client makes none up. A redirect is answered rather than
- * followed, so that the key goes to the API alone.
+ * method of the client, named by its operation id. Each request it sends to the API carries your API
+ * key, or a connected app's access token in its place, as a bearer token and names API_VERSION in
+ * its Xip-Version header. A call that makes something takes the Idempotency-Key you make; the client
+ * makes none up. A redirect is answered rather than followed, so that the key or token goes to the
+ * API alone.
  */
 class XipSign extends XipSignApi
 {
@@ -34,17 +35,19 @@ class XipSign extends XipSignApi
     public const WEBHOOK_TOLERANCE_SECONDS = Config::WEBHOOK_TOLERANCE_SECONDS;
 
     /**
-     * Makes a client from your API key, made in the developer console.
+     * Makes a client from your API key, made in the developer console, or from the access token of
+     * an app a person connected to their organization, which the calls for connected apps take.
      *
-     * @param string      $apiKey  your API key, which no print of the client shows
+     * @param string      $apiKey  your API key, or the access token in its place, which no print of
+     *                             the client shows
      * @param string|null $baseUrl where the API answers, https://api.xipsign.com unless you name
-     *                             another: your key is sent to that address alone, over https, or
-     *                             over http on localhost
+     *                             another: your key or token is sent to that address alone, over
+     *                             https, or over http on localhost
      * @param float       $timeout the seconds a call may take
      *
-     * @throws \InvalidArgumentException where the key is empty or only spaces, or holds a character
-     *                                   a header can't carry, or where the base URL is neither https
-     *                                   nor http on localhost
+     * @throws \InvalidArgumentException where the key or token is empty or only spaces, or holds a
+     *                                   character a header can't carry, or where the base URL is
+     *                                   neither https nor http on localhost
      */
     public function __construct(
         #[\SensitiveParameter] string $apiKey,
@@ -62,9 +65,9 @@ class XipSign extends XipSignApi
             'allow_redirects' => false,
             'timeout' => $timeout,
         ];
-        // Over http the key goes in the clear, so no proxy the environment names may carry it. An
-        // empty proxy is none: Guzzle reads none from the environment then, and pins cURL's to none.
-        // Over https a proxy only tunnels, and the environment's is used.
+        // Over http the key or token goes in the clear, so no proxy the environment names may carry
+        // it. An empty proxy is none: Guzzle reads none from the environment then, and pins cURL's to
+        // none. Over https a proxy only tunnels, and the environment's is used.
         if ($address->getScheme() === 'http') {
             $options['proxy'] = '';
         }
@@ -107,8 +110,8 @@ class XipSign extends XipSignApi
         return Utils::chooseHandler();
     }
 
-    // Whether a header can carry the key: it holds more than spaces, and no control character but a
-    // tab. Guzzle refuses a header that holds one, with the key quoted in its error.
+    // Whether a header can carry the key or token: it holds more than spaces, and no control
+    // character but a tab. Guzzle refuses a header that holds one, with the value quoted in its error.
     private static function sendable(#[\SensitiveParameter] string $apiKey): bool
     {
         return trim($apiKey) !== '' && preg_match('/[\x00-\x08\x0A-\x1F\x7F]/', $apiKey) !== 1;

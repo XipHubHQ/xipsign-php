@@ -1,8 +1,8 @@
 <?php
 
 // Each of the SDK's calls sends the request the API's document asks for: its method and path on the
-// document's server, the key as a bearer token, the version, and every parameter and body as the
-// document's schemas take them. Each request a call sends is read against the document itself. The
+// document's server, the API key or a connected app's access token as a bearer token, the version,
+// and every parameter and body as the document's schemas take them. Each request a call sends is read against the document itself. The
 // stand-in answers each with the document's own example, which the SDK reads.
 
 declare(strict_types=1);
@@ -44,6 +44,12 @@ final class ContractTest extends TestCase
             'createSigningSession' => static fn (XipSign $client, string $example) => $client->createSigningSession(self::ID, 'session-1', self::body($example, Model\CreateSigningSession::class)),
             'createEnvelopeFromTemplate' => static fn (XipSign $client, string $example) => $client->createEnvelopeFromTemplate(self::ID, 'template-1', self::body($example, Model\CreateEnvelopeFromTemplate::class)),
             'createDraft' => static fn (XipSign $client, string $example) => $client->createDraft('draft-1', self::body($example, Model\CreateDraft::class)),
+            'getConnection' => static fn (XipSign $client) => $client->getConnection(),
+            'listSigningRequests' => static fn (XipSign $client) => $client->listSigningRequests('cursor', null, 20),
+            'getSigningRequest' => static fn (XipSign $client) => $client->getSigningRequest(self::ID),
+            'signSigningRequest' => static fn (XipSign $client, string $example) => $client->signSigningRequest(self::ID, 'sign-1', self::body($example, Model\SignSigningRequest::class)),
+            'createWebhook' => static fn (XipSign $client, string $example) => $client->createWebhook('webhook-1', self::body($example, Model\CreateWebhook::class)),
+            'deleteWebhook' => static fn (XipSign $client) => $client->deleteWebhook(self::ID),
         ];
     }
 
@@ -96,13 +102,14 @@ final class ContractTest extends TestCase
         $calls = self::calls();
         foreach ($document->offered() as $operation) {
             $id = $operation['id'];
+            $credential = $operation['takesToken'] ? StandIn::TOKEN : StandIn::KEY;
             $standIn = StandIn::answering($operation['success'], $operation['example'], ['Content-Type' => $operation['type']]);
 
-            $calls[$id]($standIn->client(), $operation['requestExample']);
+            $calls[$id]($standIn->client($credential), $operation['requestExample']);
 
             self::assertCount(1, $standIn->requests, $id);
             $request = $standIn->requests[0];
-            self::assertSame(['Bearer ' . StandIn::KEY], $request->getHeader('Authorization'), $id);
+            self::assertSame(["Bearer $credential"], $request->getHeader('Authorization'), $id);
             self::assertSame([$id, []], $document->readRequest($request, XipSign::API_VERSION), $id);
             self::assertSame(
                 [],
@@ -114,12 +121,12 @@ final class ContractTest extends TestCase
 
     public function testEachKindOfFieldIsSentAsTheDocumentTakesIt(): void
     {
-        // The document gives a field as one of six kinds, each a schema of its own, and the SDK as one
-        // model whose kind names it: each kind the SDK sends must fit its own schema and no other.
+        // The document gives a field as one of seven kinds, each a schema of its own, and the SDK as
+        // one model whose kind names it: each kind the SDK sends must fit its own schema and no other.
         $document = Contract::load();
         $create = self::operation($document, 'createEnvelope');
         $fields = [];
-        foreach (['signature', 'initials', 'date', 'name', 'text', 'checkbox'] as $kind) {
+        foreach (['signature', 'initials', 'date', 'name', 'text', 'checkbox', 'attachment'] as $kind) {
             $field = new Model\CreateEnvelopeFieldsInner([
                 'kind' => $kind,
                 'recipient' => 1,
@@ -132,8 +139,12 @@ final class ContractTest extends TestCase
             ]);
             if ($kind === 'text') {
                 $field->setValue('12 Alder Court');
+                // Shown only where the box is ticked: the sixth field, counting from 1.
+                $field->setShownWhen(new Model\CreateEnvelopeFieldsInnerShownWhen(['field' => 6, 'checked' => true]));
             } elseif ($kind === 'checkbox') {
                 $field->setValue(true);
+            } elseif ($kind === 'attachment') {
+                $field->setLabel('Proof of insurance');
             }
             $fields[] = $field;
         }
@@ -143,6 +154,29 @@ final class ContractTest extends TestCase
         $standIn->client()->createEnvelope('fields-1', $body);
 
         self::assertSame(['createEnvelope', []], $document->readRequest($standIn->requests[0], XipSign::API_VERSION));
+        $sent = json_decode((string) $standIn->requests[0]->getBody(), false, 512, JSON_THROW_ON_ERROR)->fields;
+        self::assertEquals((object) ['field' => 6, 'checked' => true], $sent[4]->shown_when);
+        self::assertSame('Proof of insurance', $sent[6]->label);
+    }
+
+    public function testWhatASignerFillsInIsSentAsTheDocumentTakesIt(): void
+    {
+        // The document gives what a signer fills in as a field with a text or one with a tick, and the
+        // SDK as one model: each the SDK sends must fit one of the two.
+        $document = Contract::load();
+        $sign = self::operation($document, 'signSigningRequest');
+        $body = new Model\SignSigningRequest([
+            'fields' => [
+                new Model\SignSigningRequestFieldsInner(['field' => self::ID, 'text' => '$250,000']),
+                new Model\SignSigningRequestFieldsInner(['field' => self::ID, 'checked' => false]),
+            ],
+            'timeZone' => 'America/New_York',
+        ]);
+        $standIn = StandIn::answering($sign['success'], $sign['example']);
+
+        $standIn->client(StandIn::TOKEN)->signSigningRequest(self::ID, 'sign-1', $body);
+
+        self::assertSame(['signSigningRequest', []], $document->readRequest($standIn->requests[0], XipSign::API_VERSION));
     }
 
     public function testEachBodyTheWebhooksPostIsTypedByTheSdk(): void
@@ -152,7 +186,15 @@ final class ContractTest extends TestCase
         // held to the event's schema.
         $document = Contract::load();
         self::assertSame(
-            ['envelope.completed', 'envelope.declined', 'envelope.expired', 'envelope.voided'],
+            [
+                'envelope.completed',
+                'envelope.declined',
+                'envelope.expired',
+                'envelope.voided',
+                'recipient.approved',
+                'recipient.handed_off',
+                'recipient.signed',
+            ],
             array_keys($document->webhooks),
         );
 

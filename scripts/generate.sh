@@ -121,6 +121,27 @@ cut_members "$configuration" 22 '^    (protected [$](apiKeys|apiKeyPrefixes|acce
 operations=$(jq '[.paths[][] | objects | select(has("operationId"))] | length' "$work/openapi.json")
 cut_members "$api" "$((operations * 2))" '^    public function [A-Za-z0-9]+Async(WithHttpInfo)?[(]'
 
+# A call with nothing to answer, as deleteWebhook is, goes through with a 204 alone: the generator
+# takes any success for it, so a gateway's page at 200 would read as one. It fails as an answer that
+# can't be read.
+empty=$(jq '[.paths[][] | objects | select(has("operationId"))
+  | select([.responses | to_entries[] | select(.key | startswith("2")) | .value | has("content")] | any | not)] | length' "$work/openapi.json")
+if ! awk -v want="$empty" '
+    $0 == "            return [null, $statusCode, $response->getHeaders()];" {
+      print "            if ($statusCode !== 204) {"
+      print "                throw new ApiException(\\XipHub\\XipSign\\Sdk\\Messages::ANSWER_UNREADABLE, $statusCode);"
+      print "            }"
+      print ""
+      made++
+    }
+    { print }
+    END { exit !(made + 0 == want) }
+  ' "$api" > "$work/cut.php"; then
+  echo "openapi-generator wrote a call with nothing to answer another way in $api: see how to take a 204 alone." >&2
+  exit 1
+fi
+cat "$work/cut.php" > "$api"
+
 # The reading of a successful answer is the SDK's own, ReadsAnswers.php.
 cut_members "$api" 1 '^    private function handleResponseWithDataType[(]'
 use_trait "$api" ReadsAnswers
@@ -136,12 +157,19 @@ cat "$work/cut.php" > "$api"
 # What a call throws also gives the API's refusal, by Refuses.php.
 use_trait src/ApiException.php Refuses
 
-# The address an answer holds is its own credential: the three classes that hold one print it
-# hidden, by Unprinted.php.
-for model in SealedCopyDownload SigningSession DraftCreated; do
+# The address an answer holds is its own credential, and so is a new webhook's signing secret: each
+# class that prints one, its own member or one of a model it holds, prints it hidden, by
+# Unprinted.php.
+for model in SealedCopyDownload SigningSession DraftCreated \
+  SigningRequest SigningRequestDocumentsInner SigningRequestDocumentsInnerLink WebhookCreated; do
   cut_members "src/Model/$model.php" 1 '^    public function __toString[(]'
   use_trait "src/Model/$model.php" Unprinted
 done
+
+# What a signing request shows as filled in is one of several kinds, which ByKind.php reads by its
+# kind, and an event of a recipient's turn names the recipient, which EventRecipient.php answers.
+use_trait src/Model/SigningRequestFilledInnerValue.php ByKind
+use_trait src/Model/WebhookEvent.php EventRecipient
 
 # A refusal is thrown, never returned, so no call's @return names it.
 sed -E '/^     [*] @return /s#[|]\\XipHub\\XipSign\\Sdk\\Model\\ApiError##g' "$api" > "$work/cut.php"
@@ -159,6 +187,30 @@ if ! awk '
     END { exit !(made == 1) }
   ' src/ObjectSerializer.php > "$work/cut.php"; then
   echo "openapi-generator reads a member that may be null another way: see how to tell one that didn't come." >&2
+  exit 1
+fi
+cat "$work/cut.php" > src/ObjectSerializer.php
+
+# A model that reads more of an answer than its members, as ByKind.php and EventRecipient.php do,
+# is given the answer first, by asAnswered, and writes what it took, by asWritten.
+if ! awk '
+    $0 == "            $instance = new $class();" {
+      print
+      print "            if (method_exists($instance, \"asAnswered\") && $data instanceof \\stdClass) {"
+      print "                $data = $instance->asAnswered($data);"
+      print "            }"
+      read++
+      next
+    }
+    $0 == "            return (object)$values;" {
+      print "            return method_exists($data, \"asWritten\") ? $data->asWritten((object)$values) : (object)$values;"
+      written++
+      next
+    }
+    { print }
+    END { exit !(read == 1 && written == 1) }
+  ' src/ObjectSerializer.php > "$work/cut.php"; then
+  echo "openapi-generator reads or writes a model another way: see how to give it the answer." >&2
   exit 1
 fi
 cat "$work/cut.php" > src/ObjectSerializer.php
@@ -203,8 +255,8 @@ cat "$work/cut.php" > src/ObjectSerializer.php
 # by scripts/checks.php, which counts a path's check against the placeholders of the paths, and
 # holds the members the models let be null, where they must still come, to the required members
 # whose schema in the document holds null: a type that holds null, or an anyOf or oneOf with a
-# null. The models are held to them by name, so a name that may be null in one place and not in
-# another stops it.
+# null. The models are held to them by name and by how many hold each, since a name may be null in
+# one schema and not in another, as `checked` is in a signing request's field and in its condition.
 placeholders=$(jq '[.paths | to_entries[] | .key as $path | .value[] | objects
   | select(has("operationId")) | $path | scan("[{][^}]*[}]")] | length' "$work/openapi.json")
 if ! nullable=$(jq -er '. as $doc
@@ -215,9 +267,7 @@ if ! nullable=$(jq -er '. as $doc
       or ((.anyOf // .oneOf // []) | any(nullable));
   [.. | objects | select(has("properties") and (.required | type) == "array") | . as $o
     | .required[] | {name: ., nullable: (($o.properties[.] // {}) | nullable)}]
-  | group_by(.name) | map(select(any(.nullable)))
-  | if any(any(.nullable | not)) then error("a member may be null in one place and not in another")
-    else map(.[0].name) | join(",") end' "$work/openapi.json"); then
+  | map(select(.nullable)) | group_by(.name) | map("\(.[0].name):\(length)") | join(",")' "$work/openapi.json"); then
   echo "The document's required members that may be null can't be read by name: see how to hold the models to them." >&2
   exit 1
 fi

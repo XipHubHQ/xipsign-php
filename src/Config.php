@@ -13,7 +13,7 @@ namespace XipHub\XipSign\Sdk;
 final class Config
 {
     /** The seconds a call may take, unless the client is given its own. */
-    public const TIMEOUT_SECONDS = 90;
+    public const TIMEOUT_SECONDS = 120;
 
     /**
      * How far a webhook's webhook-timestamp may be from now, in seconds, either way, for

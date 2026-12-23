@@ -32,7 +32,8 @@ class CreateEnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \Jso
     protected static $openAPITypes = [
         'name' => 'string',
         'email' => 'string',
-        'role' => 'string'
+        'role' => 'string',
+        'hostEmail' => 'string'
     ];
 
     /**
@@ -45,7 +46,8 @@ class CreateEnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \Jso
     protected static $openAPIFormats = [
         'name' => null,
         'email' => 'email',
-        'role' => null
+        'role' => null,
+        'hostEmail' => 'email'
     ];
 
     /**
@@ -56,7 +58,8 @@ class CreateEnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \Jso
     protected static array $openAPINullables = [
         'name' => false,
         'email' => false,
-        'role' => false
+        'role' => false,
+        'hostEmail' => false
     ];
 
     /**
@@ -141,7 +144,8 @@ class CreateEnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \Jso
     protected static $attributeMap = [
         'name' => 'name',
         'email' => 'email',
-        'role' => 'role'
+        'role' => 'role',
+        'hostEmail' => 'host_email'
     ];
 
     /**
@@ -152,7 +156,8 @@ class CreateEnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \Jso
     protected static $setters = [
         'name' => 'setName',
         'email' => 'setEmail',
-        'role' => 'setRole'
+        'role' => 'setRole',
+        'hostEmail' => 'setHostEmail'
     ];
 
     /**
@@ -163,7 +168,8 @@ class CreateEnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \Jso
     protected static $getters = [
         'name' => 'getName',
         'email' => 'getEmail',
-        'role' => 'getRole'
+        'role' => 'getRole',
+        'hostEmail' => 'getHostEmail'
     ];
 
     /**
@@ -208,6 +214,7 @@ class CreateEnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \Jso
     }
 
     public const ROLE_SIGNER = 'signer';
+    public const ROLE_APPROVER = 'approver';
     public const ROLE_COPY = 'copy';
 
     /**
@@ -219,6 +226,7 @@ class CreateEnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \Jso
     {
         return [
             self::ROLE_SIGNER,
+            self::ROLE_APPROVER,
             self::ROLE_COPY,
         ];
     }
@@ -242,6 +250,7 @@ class CreateEnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \Jso
         $this->setIfExists('name', $data ?? [], null);
         $this->setIfExists('email', $data ?? [], null);
         $this->setIfExists('role', $data ?? [], 'signer');
+        $this->setIfExists('hostEmail', $data ?? [], null);
     }
 
     /**
@@ -383,6 +392,30 @@ class CreateEnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \Jso
     public function setRole($role)
     {
         $this->container['role'] = $role;
+
+        return $this;
+    }
+
+    /**
+     * Gets hostEmail
+     *
+     * @return string|null
+     */
+    public function getHostEmail()
+    {
+        return $this->container['hostEmail'];
+    }
+
+    /**
+     * Sets hostEmail
+     *
+     * @param string|null $hostEmail
+     *
+     * @return self
+     */
+    public function setHostEmail($hostEmail)
+    {
+        $this->container['hostEmail'] = $hostEmail;
 
         return $this;
     }

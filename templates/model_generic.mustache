@@ -271,6 +271,17 @@
         $this->container[$variableName] = $fields[$variableName] ?? $defaultValue;
     }
 
+    {{#vendorExtensions.x-kinds}}
+    /**
+     * The members each kind of the value has besides its kind, by the API's names: a known kind is held
+     * to its own.
+     */
+    public static function kinds(): array
+    {
+        return [{{{.}}}];
+    }
+
+    {{/vendorExtensions.x-kinds}}
     /**
      * Whether a name is one of the model's members.
      */
