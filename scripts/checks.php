@@ -222,15 +222,18 @@ function model(string $text, string $model, array &$cut, array &$missing): strin
     if (preg_match_all($member, $text) !== 1) {
         fail("$model doesn't refuse a name that is none of its members as templates/model_generic.mustache does: see how the generator wrote it.");
     }
-    // A model that holds a credential keeps it wrapped (HoldsCredential.php): its offset answers a
-    // copy of that member, so no write through it reaches the model, and what an offset or a
+    // A model that holds a credential keeps it wrapped (Credential.php): its offset answers a copy
+    // of that member, null or set, so no write through it reaches the model, and what an offset or a
     // property is given stays out of a trace.
-    $holds = str_contains($text, "    use \\XipHub\\XipSign\\Sdk\\HoldsCredential;\n");
-    $copy = !$holds ? '' : "        // A credential is held wrapped: what this answers is a copy, which a write doesn't reach.\n"
-        . "        if ((\$this->container[\$offset] ?? null) instanceof \\SensitiveParameterValue) {\n"
-        . "            \$shown = \$this->container[\$offset]->getValue();\n\n"
-        . "            return \$shown;\n        }\n";
-    $kept = $holds ? '#[\\SensitiveParameter] ' : '';
+    preg_match_all('~^        return \$this->container\[\'(\w+)\'\]\?->value\(\);\n~m', $text, $held);
+    $copy = '';
+    foreach ($held[1] as $name) {
+        $copy .= "        // A credential is held wrapped: what this answers is a copy, which a write doesn't reach.\n"
+            . "        if (\$offset === '$name') {\n"
+            . "            \$shown = \$this->container['$name']?->value();\n\n"
+            . "            return \$shown;\n        }\n";
+    }
+    $kept = $held[1] === [] ? '' : '#[\\SensitiveParameter] ';
     $ways = [
         "        foreach (array_keys(\$data ?? []) as \$name) {\n            self::member(\$name);\n        }\n",
         "    private static function isMember(mixed \$name): bool\n    {\n"

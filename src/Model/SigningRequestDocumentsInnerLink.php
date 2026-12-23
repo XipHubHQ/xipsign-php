@@ -15,8 +15,6 @@ use \XipHub\XipSign\Sdk\ObjectSerializer;
  */
 class SigningRequestDocumentsInnerLink implements ModelInterface, ArrayAccess, \JsonSerializable
 {
-    use \XipHub\XipSign\Sdk\HoldsCredential;
-
     use \XipHub\XipSign\Sdk\Unprinted;
 
     public const DISCRIMINATOR = null;
@@ -223,7 +221,7 @@ class SigningRequestDocumentsInnerLink implements ModelInterface, ArrayAccess, \
             self::member($name);
         }
         $this->setIfExists('url', $data ?? [], null);
-        $this->hold('url');
+        $this->container['url'] = \XipHub\XipSign\Sdk\Credential::of($this->container['url']);
         $this->setIfExists('expiresAt', $data ?? [], null);
     }
 
@@ -304,7 +302,7 @@ class SigningRequestDocumentsInnerLink implements ModelInterface, ArrayAccess, \
      */
     public function getUrl()
     {
-        return $this->container['url']?->getValue();
+        return $this->container['url']?->value();
     }
 
     /**
@@ -316,7 +314,7 @@ class SigningRequestDocumentsInnerLink implements ModelInterface, ArrayAccess, \
      */
     public function setUrl(#[\SensitiveParameter] $url)
     {
-        $this->container['url'] = $url === null ? null : new \SensitiveParameterValue($url);
+        $this->container['url'] = \XipHub\XipSign\Sdk\Credential::of($url);
 
         return $this;
     }
@@ -366,8 +364,8 @@ class SigningRequestDocumentsInnerLink implements ModelInterface, ArrayAccess, \
     {
         self::member($offset);
         // A credential is held wrapped: what this answers is a copy, which a write doesn't reach.
-        if (($this->container[$offset] ?? null) instanceof \SensitiveParameterValue) {
-            $shown = $this->container[$offset]->getValue();
+        if ($offset === 'url') {
+            $shown = $this->container['url']?->value();
 
             return $shown;
         }
@@ -406,6 +404,7 @@ class SigningRequestDocumentsInnerLink implements ModelInterface, ArrayAccess, \
     /**
      * Gets a member by its name, as its offset does: by reference, so that a write into it lands in
      * the model.
+     * A credential is the exception: what is answered is a copy, so set it by its name or its setter.
      */
     public function &__get(string $name): mixed
     {

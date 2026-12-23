@@ -15,8 +15,6 @@ use \XipHub\XipSign\Sdk\ObjectSerializer;
  */
 class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
 {
-    use \XipHub\XipSign\Sdk\HoldsCredential;
-
     use \XipHub\XipSign\Sdk\Unprinted;
 
     public const DISCRIMINATOR = null;
@@ -245,7 +243,7 @@ class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
         $this->setIfExists('events', $data ?? [], null);
         $this->setIfExists('createdAt', $data ?? [], null);
         $this->setIfExists('secret', $data ?? [], null);
-        $this->hold('secret');
+        $this->container['secret'] = \XipHub\XipSign\Sdk\Credential::of($this->container['secret']);
     }
 
     /**
@@ -430,7 +428,7 @@ class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
      */
     public function getSecret()
     {
-        return $this->container['secret']?->getValue();
+        return $this->container['secret']?->value();
     }
 
     /**
@@ -452,7 +450,7 @@ class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
                 $this->setOpenAPINullablesSetToNull($nullablesSetToNull);
             }
         }
-        $this->container['secret'] = $secret === null ? null : new \SensitiveParameterValue($secret);
+        $this->container['secret'] = \XipHub\XipSign\Sdk\Credential::of($secret);
 
         return $this;
     }
@@ -478,8 +476,8 @@ class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
     {
         self::member($offset);
         // A credential is held wrapped: what this answers is a copy, which a write doesn't reach.
-        if (($this->container[$offset] ?? null) instanceof \SensitiveParameterValue) {
-            $shown = $this->container[$offset]->getValue();
+        if ($offset === 'secret') {
+            $shown = $this->container['secret']?->value();
 
             return $shown;
         }
@@ -518,6 +516,7 @@ class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets a member by its name, as its offset does: by reference, so that a write into it lands in
      * the model.
+     * A credential is the exception: what is answered is a copy, so set it by its name or its setter.
      */
     public function &__get(string $name): mixed
     {

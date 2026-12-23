@@ -9,7 +9,7 @@ namespace XipHub\XipSign\Sdk;
  * document is its own credential, which reads or opens what it names with no key, and so is a new
  * webhook's signing secret: echo, print_r and var_dump of a model that holds one, or holds a model
  * that does, print it as *, or as null where the answer holds none, and var_export and a cast to an
- * array show nothing of it (HoldsCredential.php). json_encode and serialize keep it, and so does a
+ * array show nothing of it (Credential.php). json_encode and serialize keep it, and so does a
  * logger that writes JSON. You read it by its own getter.
  *
  * @internal

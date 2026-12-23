@@ -166,10 +166,15 @@ for model in SealedCopyDownload SigningSession DraftCreated \
   use_trait "src/Model/$model.php" Unprinted
 done
 
-# Each class that holds a credential of its own keeps it wrapped, by templates/, and HoldsCredential.php
-# wraps it where the model is made and keeps serialize working.
-for model in SealedCopyDownload SigningSession DraftCreated SigningRequestDocumentsInnerLink WebhookCreated; do
-  use_trait "src/Model/$model.php" HoldsCredential
+# Each class that holds a credential of its own keeps it wrapped in a Credential, by templates/, as
+# scripts/sdk-document.jq marks it.
+for member in SealedCopyDownload:url SigningSession:embedUrl DraftCreated:prepareUrl \
+  SigningRequestDocumentsInnerLink:url WebhookCreated:secret; do
+  model=${member%%:*}
+  if ! grep -q -F "return \$this->container['${member#*:}']?->value();" "src/Model/$model.php"; then
+    echo "openapi-generator doesn't wrap $model's ${member#*:}: see how to keep it from being shown." >&2
+    exit 1
+  fi
 done
 
 # What a signing request shows as filled in is one of several kinds, which ByKind.php reads by its

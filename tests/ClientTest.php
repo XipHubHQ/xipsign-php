@@ -1244,6 +1244,7 @@ final class ClientTest extends TestCase
             self::assertStringContainsString(str_replace('/', '\/', $credential), json_encode($model, JSON_THROW_ON_ERROR), $name);
             // serialize keeps it, and what comes back hides it as before.
             $back = unserialize(serialize($model));
+            self::assertEquals($model, $back, $name);
             self::assertStringContainsString(str_replace('/', '\/', $credential), json_encode($back, JSON_THROW_ON_ERROR), $name);
             self::assertStringNotContainsString($credential, $back . self::printed($back) . var_export($back, true), $name);
         }
@@ -1251,6 +1252,18 @@ final class ClientTest extends TestCase
         // It is read by its offset and its property as by its getter.
         self::assertSame($sealed->getUrl(), $sealed['url']);
         self::assertSame($webhook->getSecret(), $webhook->secret);
+
+        // A write into what a credential's property or offset answers reaches nothing, whether the
+        // model holds one or not.
+        foreach ([$session, new Model\SigningSession()] as $model) {
+            $held = $model->getEmbedUrl();
+            $taken = &$model->embedUrl;
+            $taken = 'https://example.com/taken';
+            $offset = &$model['embedUrl'];
+            $offset = 'https://example.com/taken';
+            self::assertSame($held, $model->getEmbedUrl());
+            unset($taken, $offset);
+        }
 
         // Where a webhook is sent is no credential.
         self::assertStringContainsString('[url] => https://hooks.example-app.com/xipsign', print_r($webhook, true));

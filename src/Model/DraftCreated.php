@@ -15,8 +15,6 @@ use \XipHub\XipSign\Sdk\ObjectSerializer;
  */
 class DraftCreated implements ModelInterface, ArrayAccess, \JsonSerializable
 {
-    use \XipHub\XipSign\Sdk\HoldsCredential;
-
     use \XipHub\XipSign\Sdk\Unprinted;
 
     public const DISCRIMINATOR = null;
@@ -230,7 +228,7 @@ class DraftCreated implements ModelInterface, ArrayAccess, \JsonSerializable
         }
         $this->setIfExists('id', $data ?? [], null);
         $this->setIfExists('prepareUrl', $data ?? [], null);
-        $this->hold('prepareUrl');
+        $this->container['prepareUrl'] = \XipHub\XipSign\Sdk\Credential::of($this->container['prepareUrl']);
         $this->setIfExists('expiresAt', $data ?? [], null);
     }
 
@@ -338,7 +336,7 @@ class DraftCreated implements ModelInterface, ArrayAccess, \JsonSerializable
      */
     public function getPrepareUrl()
     {
-        return $this->container['prepareUrl']?->getValue();
+        return $this->container['prepareUrl']?->value();
     }
 
     /**
@@ -360,7 +358,7 @@ class DraftCreated implements ModelInterface, ArrayAccess, \JsonSerializable
                 $this->setOpenAPINullablesSetToNull($nullablesSetToNull);
             }
         }
-        $this->container['prepareUrl'] = $prepareUrl === null ? null : new \SensitiveParameterValue($prepareUrl);
+        $this->container['prepareUrl'] = \XipHub\XipSign\Sdk\Credential::of($prepareUrl);
 
         return $this;
     }
@@ -410,8 +408,8 @@ class DraftCreated implements ModelInterface, ArrayAccess, \JsonSerializable
     {
         self::member($offset);
         // A credential is held wrapped: what this answers is a copy, which a write doesn't reach.
-        if (($this->container[$offset] ?? null) instanceof \SensitiveParameterValue) {
-            $shown = $this->container[$offset]->getValue();
+        if ($offset === 'prepareUrl') {
+            $shown = $this->container['prepareUrl']?->value();
 
             return $shown;
         }
@@ -450,6 +448,7 @@ class DraftCreated implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets a member by its name, as its offset does: by reference, so that a write into it lands in
      * the model.
+     * A credential is the exception: what is answered is a copy, so set it by its name or its setter.
      */
     public function &__get(string $name): mixed
     {

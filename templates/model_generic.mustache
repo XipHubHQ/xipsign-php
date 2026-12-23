@@ -246,7 +246,7 @@
         {{#vars}}
         $this->setIfExists('{{name}}', $data ?? [], {{#defaultValue}}{{{defaultValue}}}{{/defaultValue}}{{^defaultValue}}null{{/defaultValue}});
         {{#vendorExtensions.x-xipsign-credential}}
-        $this->hold('{{name}}');
+        $this->container['{{name}}'] = \{{invokerPackage}}\Credential::of($this->container['{{name}}']);
         {{/vendorExtensions.x-xipsign-credential}}
         {{/vars}}
         {{#discriminator}}
@@ -412,7 +412,7 @@
      */
     public function {{getter}}()
     {
-        return $this->container['{{name}}']{{#vendorExtensions.x-xipsign-credential}}?->getValue(){{/vendorExtensions.x-xipsign-credential}};
+        return $this->container['{{name}}']{{#vendorExtensions.x-xipsign-credential}}?->value(){{/vendorExtensions.x-xipsign-credential}};
     }
 
     /**
@@ -508,7 +508,7 @@
         }
         {{/minItems}}
         {{/hasValidation}}
-        $this->container['{{name}}'] = ${{name}}{{#vendorExtensions.x-xipsign-credential}} === null ? null : new \SensitiveParameterValue(${{name}}){{/vendorExtensions.x-xipsign-credential}};
+        $this->container['{{name}}'] = {{#vendorExtensions.x-xipsign-credential}}\{{invokerPackage}}\Credential::of({{/vendorExtensions.x-xipsign-credential}}${{name}}{{#vendorExtensions.x-xipsign-credential}}){{/vendorExtensions.x-xipsign-credential}};
 
         return $this;
     }
@@ -536,14 +536,16 @@
     public function &offsetGet(mixed $offset)
     {
         self::member($offset);
-        {{#vendorExtensions.x-xipsign-holds-credential}}
+        {{#vars}}
+        {{#vendorExtensions.x-xipsign-credential}}
         // A credential is held wrapped: what this answers is a copy, which a write doesn't reach.
-        if (($this->container[$offset] ?? null) instanceof \SensitiveParameterValue) {
-            $shown = $this->container[$offset]->getValue();
+        if ($offset === '{{name}}') {
+            $shown = $this->container['{{name}}']?->value();
 
             return $shown;
         }
-        {{/vendorExtensions.x-xipsign-holds-credential}}
+        {{/vendorExtensions.x-xipsign-credential}}
+        {{/vars}}
 
         return $this->container[$offset];
     }
@@ -583,6 +585,9 @@
     /**
      * Gets a member by its name, as its offset does: by reference, so that a write into it lands in
      * the model.
+     {{#vendorExtensions.x-xipsign-holds-credential}}
+     * A credential is the exception: what is answered is a copy, so set it by its name or its setter.
+     {{/vendorExtensions.x-xipsign-holds-credential}}
      */
     public function &__get(string $name): mixed
     {

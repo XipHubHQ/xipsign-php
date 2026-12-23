@@ -15,8 +15,6 @@ use \XipHub\XipSign\Sdk\ObjectSerializer;
  */
 class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
 {
-    use \XipHub\XipSign\Sdk\HoldsCredential;
-
     use \XipHub\XipSign\Sdk\Unprinted;
 
     public const DISCRIMINATOR = null;
@@ -251,7 +249,7 @@ class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
         $this->setIfExists('recipientId', $data ?? [], null);
         $this->setIfExists('origin', $data ?? [], null);
         $this->setIfExists('embedUrl', $data ?? [], null);
-        $this->hold('embedUrl');
+        $this->container['embedUrl'] = \XipHub\XipSign\Sdk\Credential::of($this->container['embedUrl']);
         $this->setIfExists('expiresAt', $data ?? [], null);
     }
 
@@ -440,7 +438,7 @@ class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
      */
     public function getEmbedUrl()
     {
-        return $this->container['embedUrl']?->getValue();
+        return $this->container['embedUrl']?->value();
     }
 
     /**
@@ -462,7 +460,7 @@ class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
                 $this->setOpenAPINullablesSetToNull($nullablesSetToNull);
             }
         }
-        $this->container['embedUrl'] = $embedUrl === null ? null : new \SensitiveParameterValue($embedUrl);
+        $this->container['embedUrl'] = \XipHub\XipSign\Sdk\Credential::of($embedUrl);
 
         return $this;
     }
@@ -512,8 +510,8 @@ class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
     {
         self::member($offset);
         // A credential is held wrapped: what this answers is a copy, which a write doesn't reach.
-        if (($this->container[$offset] ?? null) instanceof \SensitiveParameterValue) {
-            $shown = $this->container[$offset]->getValue();
+        if ($offset === 'embedUrl') {
+            $shown = $this->container['embedUrl']?->value();
 
             return $shown;
         }
@@ -552,6 +550,7 @@ class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets a member by its name, as its offset does: by reference, so that a write into it lands in
      * the model.
+     * A credential is the exception: what is answered is a copy, so set it by its name or its setter.
      */
     public function &__get(string $name): mixed
     {
