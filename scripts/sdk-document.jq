@@ -81,13 +81,15 @@ def named($document): . as $ref | $document | getpath($ref | ltrimstr("#/") | sp
 | del(.webhooks)
 | .components.schemas.WebhookEvent.properties.data = {"$ref": "#/components/schemas/Envelope"}
 
-# Every answer is JSON or, where a call goes through with nothing to answer, a 204, and none is a
-# redirect: ReadsAnswers.php reads nothing else as an answer, and scripts/generate.sh has such a
-# call take a 204 alone.
+# Every answer is JSON or, where a call goes through with nothing to answer, a 204, which stands
+# beside no success with a body, and none is a redirect: ReadsAnswers.php reads nothing else as an
+# answer, and scripts/generate.sh has such a call take a 204 alone.
 | if [.paths[][] | objects | .responses[] | select(has("content")) | .content | keys[] | select(. != "application/json")] != []
     or [.paths[][] | objects | .responses | keys[] | select(startswith("3"))] != []
     or [.paths[][] | objects | .responses | to_entries[] | select((.key | startswith("2")) and (.value | has("content") | not) and .key != "204")] != []
-  then error("openapi.json answers a media type other than JSON, a success with no body that is no 204, or a redirect: see how the SDK should read it before generating it")
+    or [.paths[][] | objects | .responses | select(has("204"))
+        | select([to_entries[] | select((.key | startswith("2")) and (.value | has("content")))] != [])] != []
+  then error("openapi.json answers a media type other than JSON, a success with no body that is no 204, a 204 beside a success with a body, or a redirect: see how the SDK should read it before generating it")
   else . end
 
 # A date-time a call takes in its query would be written by PHP's DateTime to the second, in a form
