@@ -5,10 +5,11 @@ declare(strict_types=1);
 namespace XipHub\XipSign\Sdk;
 
 /**
- * An address an answer holds is its own credential, which reads or opens what it names with no key,
- * and so is a new webhook's signing secret: echo, print_r and var_dump of a model that holds one,
- * or holds a model that does, print it as *, or as null where the answer holds none. json_encode and
- * var_export keep it, and so does a logger that writes JSON. You read it by its own getter.
+ * The address of a sealed copy, a signing session, a draft's preparing page or a signing request's
+ * document is its own credential, which reads or opens what it names with no key, and so is a new
+ * webhook's signing secret: echo, print_r and var_dump of a model that holds one, or holds a model
+ * that does, print it as *, or as null where the answer holds none. json_encode and var_export keep
+ * it, and so does a logger that writes JSON. You read it by its own getter.
  *
  * @internal
  */

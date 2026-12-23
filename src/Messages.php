@@ -12,10 +12,13 @@ namespace XipHub\XipSign\Sdk;
  */
 final class Messages
 {
-    /** The client's, where it is given no key a request can carry. */
-    public const API_KEY_MISSING = 'XipSign needs your API key: new XipSign($apiKey). Make one at ' . Config::API_KEYS_URL . '.';
+    /** The client's, where it is given no API key or access token a request can carry. */
+    public const API_KEY_MISSING = 'XipSign needs your API key or access token: new XipSign($apiKey). Make a key at ' . Config::API_KEYS_URL . '.';
 
-    /** The client's, where its base URL is neither https nor http on localhost: the key or token would go in the clear. */
+    /**
+     * The client's, where its base URL is neither https nor http on localhost: the key or token
+     * would go in the clear.
+     */
     public const NOT_HTTPS = '$baseUrl needs an https address.';
 
     /**

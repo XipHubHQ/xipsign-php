@@ -1,12 +1,12 @@
 <?php
 
 // The client: it starts only with an API key or an access token a header can carry, sends it to the
-// API alone, through no proxy over http, keeps it out of everything printed, follows no redirect, reads what the API
-// answers, refuses an answer that lacks a member or holds one of another type, and answers a
-// failure with one error, which keeps the API's refusal, its headers among it, and the status, and
-// nothing else of an answer. A model reaches each of its members by its name, as an offset or as a
-// property, a member by reference, so that a write into it lands, and refuses any other name, which
-// no request could carry, before anything is sent; a send or a print leaves each element of a
+// API alone, through no proxy over http, keeps it out of everything printed, follows no redirect,
+// reads what the API answers, refuses an answer that lacks a member or holds one of another type, and
+// answers a failure with one error, which keeps the API's refusal, its headers among it, and the
+// status, and nothing else of an answer. A model reaches each of its members by its name, as an offset
+// or as a property, a member by reference, so that a write into it lands, and refuses any other name,
+// which no request could carry, before anything is sent; a send or a print leaves each element of a
 // model's arrays as it was, whatever refers to it; what the API checks of a request is left to the
 // API.
 
@@ -323,10 +323,11 @@ final class ClientTest extends TestCase
         $client->getConnection();
         $client->getConfig()->setHost('https://example.com');
         $client->getConnection();
-        $refused = self::failureOf(static fn () => StandIn::answering(401, self::REFUSAL)->client($token)->getConnection());
+        // Written out in these two, so that no closure captures the token into an error's trace.
+        $refused = self::failureOf(static fn () => StandIn::answering(401, self::REFUSAL)->client('example-token')->getConnection());
         $unanswered = self::failureOf(
             static fn () => (new StandIn(static fn (RequestInterface $sent) => new ConnectException('No answer.', $sent)))
-                ->client($token)->getConnection(),
+                ->client('example-token')->getConnection(),
         );
 
         self::assertSame(["Bearer $token"], $standIn->requests[0]->getHeader('Authorization'));
@@ -940,6 +941,16 @@ final class ClientTest extends TestCase
         self::assertEquals((object) $came, json_decode(json_encode($value, JSON_THROW_ON_ERROR)));
     }
 
+    public function testAMemberAddedLaterToAKnownKindOfFilledInValueIsKeptAsItCame(): void
+    {
+        $came = ['kind' => 'text', 'text' => '$250,000', 'ink' => 'blue'];
+
+        $value = self::filledValue($came);
+
+        self::assertSame('$250,000', $value->getText());
+        self::assertEquals((object) $came, $value->getAnswered());
+    }
+
     public function testAKnownKindOfFilledInValueWithoutItsOwnMembersIsRefused(): void
     {
         $values = [
@@ -1128,6 +1139,13 @@ final class ClientTest extends TestCase
                 'template-1',
                 self::bodyOf('createEnvelopeFromTemplate', Model\CreateEnvelopeFromTemplate::class),
             ),
+            'getSigningRequest' => static fn (XipSign $client, ?string $id) => $client->getSigningRequest($id),
+            'signSigningRequest' => static fn (XipSign $client, ?string $id) => $client->signSigningRequest(
+                $id,
+                'sign-1',
+                self::bodyOf('signSigningRequest', Model\SignSigningRequest::class),
+            ),
+            'deleteWebhook' => static fn (XipSign $client, ?string $id) => $client->deleteWebhook($id),
         ];
         foreach ($calls as $operation => $call) {
             foreach (['', '.', '..', null] as $id) {
@@ -1211,6 +1229,8 @@ final class ClientTest extends TestCase
                 'the signing session' => ['embed_url', $session, $session->getEmbedUrl()],
                 'the draft' => ['prepare_url', $draft, $draft->getPrepareUrl()],
                 "a signing request's document" => ['url', $signing, $signing->getDocuments()[0]->getLink()->getUrl()],
+                "a signing request's one document" => ['url', $signing->getDocuments()[0], $signing->getDocuments()[0]->getLink()->getUrl()],
+                "a signing request's document's link" => ['url', $signing->getDocuments()[0]->getLink(), $signing->getDocuments()[0]->getLink()->getUrl()],
                 'a new webhook' => ['secret', $webhook, $webhook->getSecret()],
             ] as $name => [$member, $model, $credential]
         ) {

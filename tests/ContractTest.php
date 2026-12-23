@@ -1,9 +1,10 @@
 <?php
 
 // Each of the SDK's calls sends the request the API's document asks for: its method and path on the
-// document's server, the API key or a connected app's access token as a bearer token, the version,
-// and every parameter and body as the document's schemas take them. Each request a call sends is read against the document itself. The
-// stand-in answers each with the document's own example, which the SDK reads.
+// document's server, the API key or a connected app's access token as a bearer token, the version, and
+// every parameter and body as the document's schemas take them. Each request a call sends is read
+// against the document itself. The stand-in answers each with the document's own example, which the
+// SDK reads.
 
 declare(strict_types=1);
 

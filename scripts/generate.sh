@@ -157,9 +157,9 @@ cat "$work/cut.php" > "$api"
 # What a call throws also gives the API's refusal, by Refuses.php.
 use_trait src/ApiException.php Refuses
 
-# The address an answer holds is its own credential, and so is a new webhook's signing secret: each
-# class that prints one, its own member or one of a model it holds, prints it hidden, by
-# Unprinted.php.
+# The address of a sealed copy, a signing session, a draft's preparing page or a signing request's
+# document is its own credential, and so is a new webhook's signing secret: each class that prints
+# one, its own member or one of a model it holds, prints it hidden, by Unprinted.php.
 for model in SealedCopyDownload SigningSession DraftCreated \
   SigningRequest SigningRequestDocumentsInner SigningRequestDocumentsInnerLink WebhookCreated; do
   cut_members "src/Model/$model.php" 1 '^    public function __toString[(]'

@@ -259,6 +259,7 @@ final class WebhookTest extends TestCase
         $event['data']['starred'] = true;
         $event['data']['recipients'][0]['role'] = 'witness';
         $event['data']['recipients'][0]['status'] = 'witnessed';
+        $event['data']['recipient_id'] = '01JF8Q4ZK3M7T2V9W5X1YH0RAD';
 
         $read = self::verified(json_encode($event, JSON_THROW_ON_ERROR));
 
@@ -266,7 +267,7 @@ final class WebhookTest extends TestCase
         self::assertSame('archived', $read->getData()->getStatus());
         self::assertSame('witness', $read->getData()->getRecipients()[0]->getRole());
         self::assertSame('witnessed', $read->getData()->getRecipients()[0]->getStatus());
-        self::assertNull($read->getRecipientId());
+        self::assertSame('01JF8Q4ZK3M7T2V9W5X1YH0RAD', $read->getRecipientId());
     }
 
     public function testASecretThatIsNoStringOrAHeaderOfNoStringIsRefusedAsNone(): void
