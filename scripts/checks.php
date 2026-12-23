@@ -222,6 +222,15 @@ function model(string $text, string $model, array &$cut, array &$missing): strin
     if (preg_match_all($member, $text) !== 1) {
         fail("$model doesn't refuse a name that is none of its members as templates/model_generic.mustache does: see how the generator wrote it.");
     }
+    // A model that holds a credential keeps it wrapped (HoldsCredential.php): its offset answers a
+    // copy of that member, so no write through it reaches the model, and what an offset or a
+    // property is given stays out of a trace.
+    $holds = str_contains($text, "    use \\XipHub\\XipSign\\Sdk\\HoldsCredential;\n");
+    $copy = !$holds ? '' : "        // A credential is held wrapped: what this answers is a copy, which a write doesn't reach.\n"
+        . "        if ((\$this->container[\$offset] ?? null) instanceof \\SensitiveParameterValue) {\n"
+        . "            \$shown = \$this->container[\$offset]->getValue();\n\n"
+        . "            return \$shown;\n        }\n";
+    $kept = $holds ? '#[\\SensitiveParameter] ' : '';
     $ways = [
         "        foreach (array_keys(\$data ?? []) as \$name) {\n            self::member(\$name);\n        }\n",
         "    private static function isMember(mixed \$name): bool\n    {\n"
@@ -230,14 +239,14 @@ function model(string $text, string $model, array &$cut, array &$missing): strin
         "    public function offsetExists(mixed \$offset): bool\n    {\n"
             . "        return self::isMember(\$offset) && isset(\$this->container[\$offset]);\n    }\n",
         "    #[\\ReturnTypeWillChange]\n    public function &offsetGet(mixed \$offset)\n    {\n"
-            . "        self::member(\$offset);\n\n        return \$this->container[\$offset];\n    }\n",
-        "    public function offsetSet(\$offset, \$value): void\n    {\n"
+            . "        self::member(\$offset);\n$copy\n        return \$this->container[\$offset];\n    }\n",
+        "    public function offsetSet(\$offset, $kept\$value): void\n    {\n"
             . "        self::member(\$offset);\n        \$this->{static::setters()[\$offset]}(\$value);\n    }\n",
         "    public function offsetUnset(mixed \$offset): void\n    {\n        self::member(\$offset);\n",
         "        unset(\$this->container[\$offset]);\n        \$this->container[\$offset] = null;\n"
             . "        \$this->openAPINullablesSetToNull = array_diff(\$this->openAPINullablesSetToNull, [\$offset]);\n    }\n",
         "    public function &__get(string \$name): mixed\n    {\n        return \$this->offsetGet(\$name);\n    }\n",
-        "    public function __set(string \$name, mixed \$value): void\n    {\n        \$this->offsetSet(\$name, \$value);\n    }\n",
+        "    public function __set(string \$name, {$kept}mixed \$value): void\n    {\n        \$this->offsetSet(\$name, \$value);\n    }\n",
         "    public function __isset(string \$name): bool\n    {\n        return \$this->offsetExists(\$name);\n    }\n",
         "    public function __unset(string \$name): void\n    {\n        \$this->offsetUnset(\$name);\n    }\n",
     ];

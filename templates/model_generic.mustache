@@ -234,7 +234,7 @@
      * @param mixed[]|null $data Associated array of property values
      *                      initializing the model
      */
-    public function __construct(?array $data = null)
+    public function __construct({{#vendorExtensions.x-xipsign-holds-credential}}#[\SensitiveParameter] {{/vendorExtensions.x-xipsign-holds-credential}}?array $data = null)
     {
         {{#parentSchema}}
         parent::__construct($data);
@@ -245,6 +245,9 @@
         }
         {{#vars}}
         $this->setIfExists('{{name}}', $data ?? [], {{#defaultValue}}{{{defaultValue}}}{{/defaultValue}}{{^defaultValue}}null{{/defaultValue}});
+        {{#vendorExtensions.x-xipsign-credential}}
+        $this->hold('{{name}}');
+        {{/vendorExtensions.x-xipsign-credential}}
         {{/vars}}
         {{#discriminator}}
 
@@ -409,7 +412,7 @@
      */
     public function {{getter}}()
     {
-        return $this->container['{{name}}'];
+        return $this->container['{{name}}']{{#vendorExtensions.x-xipsign-credential}}?->getValue(){{/vendorExtensions.x-xipsign-credential}};
     }
 
     /**
@@ -422,7 +425,7 @@
      * @deprecated
     {{/deprecated}}
      */
-    public function {{setter}}(${{name}})
+    public function {{setter}}({{#vendorExtensions.x-xipsign-credential}}#[\SensitiveParameter] {{/vendorExtensions.x-xipsign-credential}}${{name}})
     {
         {{#isNullable}}
         if (is_null(${{name}})) {
@@ -505,7 +508,7 @@
         }
         {{/minItems}}
         {{/hasValidation}}
-        $this->container['{{name}}'] = ${{name}};
+        $this->container['{{name}}'] = ${{name}}{{#vendorExtensions.x-xipsign-credential}} === null ? null : new \SensitiveParameterValue(${{name}}){{/vendorExtensions.x-xipsign-credential}};
 
         return $this;
     }
@@ -533,6 +536,14 @@
     public function &offsetGet(mixed $offset)
     {
         self::member($offset);
+        {{#vendorExtensions.x-xipsign-holds-credential}}
+        // A credential is held wrapped: what this answers is a copy, which a write doesn't reach.
+        if (($this->container[$offset] ?? null) instanceof \SensitiveParameterValue) {
+            $shown = $this->container[$offset]->getValue();
+
+            return $shown;
+        }
+        {{/vendorExtensions.x-xipsign-holds-credential}}
 
         return $this->container[$offset];
     }
@@ -545,7 +556,7 @@
      *
      * @return void
      */
-    public function offsetSet($offset, $value): void
+    public function offsetSet($offset, {{#vendorExtensions.x-xipsign-holds-credential}}#[\SensitiveParameter] {{/vendorExtensions.x-xipsign-holds-credential}}$value): void
     {
         self::member($offset);
         $this->{static::setters()[$offset]}($value);
@@ -581,7 +592,7 @@
     /**
      * Sets a member by its name, as its offset does.
      */
-    public function __set(string $name, mixed $value): void
+    public function __set(string $name, {{#vendorExtensions.x-xipsign-holds-credential}}#[\SensitiveParameter] {{/vendorExtensions.x-xipsign-holds-credential}}mixed $value): void
     {
         $this->offsetSet($name, $value);
     }

@@ -203,7 +203,9 @@ def named($document): . as $ref | $document | getpath($ref | ltrimstr("#/") | sp
 # SealedCopyDownload's url reads the sealed copy, SigningSession's embed_url opens the signing page
 # as its signer, DraftCreated's prepare_url opens the draft and the link of a signing request's
 # document reads that document. scripts/generate.sh has the classes that print one hide it, by
-# Unprinted.php, so the step refuses a document whose answers hold an address anywhere else.
+# Unprinted.php, so the step refuses a document whose answers hold an address anywhere else. Those
+# addresses and a new webhook's secret are marked, with the class that holds each, so that
+# templates/ keeps each wrapped, out of what var_export, a cast and a trace show.
 | [.components.schemas | to_entries[]
     | select("#/components/schemas/\(.key)" as $ref | $answered | index($ref) != null)
     | .key as $name
@@ -213,6 +215,12 @@ def named($document): . as $ref | $document | getpath($ref | ltrimstr("#/") | sp
     "SigningRequest.properties.documents.items.properties.link.properties.url", "SigningSession.properties.embed_url.anyOf.0"] then
     error("openapi.json's answers hold an address other than the sealed copy's, the signing session's, the draft's and a signing request's documents': see which are credentials before generating it")
   else . end
+| if .components.schemas.WebhookCreated.properties.secret.anyOf[0].type? != "string"
+  then error("openapi.json's new webhook has no secret where the SDK wraps it: see which are credentials before generating it")
+  else . end
+| .components.schemas |= reduce ($addresses + ["WebhookCreated.properties.secret.anyOf.0"] | .[] | split(".") | map(tonumber? // .)) as $path
+    (.; setpath($path + ["x-xipsign-credential"]; true)
+      | setpath((if $path[-2] == "anyOf" then $path[:-4] else $path[:-2] end) + ["x-xipsign-holds-credential"]; true))
 
 # An answer may gain a value of a set within its version, which the SDK reads rather than refuses:
 # each enum and const under the answered schemas is set aside, and its value is read as the string it

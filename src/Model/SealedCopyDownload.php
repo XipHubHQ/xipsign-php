@@ -15,6 +15,8 @@ use \XipHub\XipSign\Sdk\ObjectSerializer;
  */
 class SealedCopyDownload implements ModelInterface, ArrayAccess, \JsonSerializable
 {
+    use \XipHub\XipSign\Sdk\HoldsCredential;
+
     use \XipHub\XipSign\Sdk\Unprinted;
 
     public const DISCRIMINATOR = null;
@@ -233,7 +235,7 @@ class SealedCopyDownload implements ModelInterface, ArrayAccess, \JsonSerializab
      * @param mixed[]|null $data Associated array of property values
      *                      initializing the model
      */
-    public function __construct(?array $data = null)
+    public function __construct(#[\SensitiveParameter] ?array $data = null)
     {
         foreach (array_keys($data ?? []) as $name) {
             self::member($name);
@@ -242,6 +244,7 @@ class SealedCopyDownload implements ModelInterface, ArrayAccess, \JsonSerializab
         $this->setIfExists('sha256', $data ?? [], null);
         $this->setIfExists('sealedAt', $data ?? [], null);
         $this->setIfExists('url', $data ?? [], null);
+        $this->hold('url');
         $this->setIfExists('expiresAt', $data ?? [], null);
     }
 
@@ -403,7 +406,7 @@ class SealedCopyDownload implements ModelInterface, ArrayAccess, \JsonSerializab
      */
     public function getUrl()
     {
-        return $this->container['url'];
+        return $this->container['url']?->getValue();
     }
 
     /**
@@ -413,9 +416,9 @@ class SealedCopyDownload implements ModelInterface, ArrayAccess, \JsonSerializab
      *
      * @return self
      */
-    public function setUrl($url)
+    public function setUrl(#[\SensitiveParameter] $url)
     {
-        $this->container['url'] = $url;
+        $this->container['url'] = $url === null ? null : new \SensitiveParameterValue($url);
 
         return $this;
     }
@@ -464,6 +467,12 @@ class SealedCopyDownload implements ModelInterface, ArrayAccess, \JsonSerializab
     public function &offsetGet(mixed $offset)
     {
         self::member($offset);
+        // A credential is held wrapped: what this answers is a copy, which a write doesn't reach.
+        if (($this->container[$offset] ?? null) instanceof \SensitiveParameterValue) {
+            $shown = $this->container[$offset]->getValue();
+
+            return $shown;
+        }
 
         return $this->container[$offset];
     }
@@ -474,7 +483,7 @@ class SealedCopyDownload implements ModelInterface, ArrayAccess, \JsonSerializab
      * @param string $offset
      * @param mixed  $value  Value to be set
      */
-    public function offsetSet($offset, $value): void
+    public function offsetSet($offset, #[\SensitiveParameter] $value): void
     {
         self::member($offset);
         $this->{static::setters()[$offset]}($value);
@@ -508,7 +517,7 @@ class SealedCopyDownload implements ModelInterface, ArrayAccess, \JsonSerializab
     /**
      * Sets a member by its name, as its offset does.
      */
-    public function __set(string $name, mixed $value): void
+    public function __set(string $name, #[\SensitiveParameter] mixed $value): void
     {
         $this->offsetSet($name, $value);
     }

@@ -15,6 +15,8 @@ use \XipHub\XipSign\Sdk\ObjectSerializer;
  */
 class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
 {
+    use \XipHub\XipSign\Sdk\HoldsCredential;
+
     use \XipHub\XipSign\Sdk\Unprinted;
 
     public const DISCRIMINATOR = null;
@@ -239,7 +241,7 @@ class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
      * @param mixed[]|null $data Associated array of property values
      *                      initializing the model
      */
-    public function __construct(?array $data = null)
+    public function __construct(#[\SensitiveParameter] ?array $data = null)
     {
         foreach (array_keys($data ?? []) as $name) {
             self::member($name);
@@ -249,6 +251,7 @@ class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
         $this->setIfExists('recipientId', $data ?? [], null);
         $this->setIfExists('origin', $data ?? [], null);
         $this->setIfExists('embedUrl', $data ?? [], null);
+        $this->hold('embedUrl');
         $this->setIfExists('expiresAt', $data ?? [], null);
     }
 
@@ -437,7 +440,7 @@ class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
      */
     public function getEmbedUrl()
     {
-        return $this->container['embedUrl'];
+        return $this->container['embedUrl']?->getValue();
     }
 
     /**
@@ -447,7 +450,7 @@ class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
      *
      * @return self
      */
-    public function setEmbedUrl($embedUrl)
+    public function setEmbedUrl(#[\SensitiveParameter] $embedUrl)
     {
         if (is_null($embedUrl)) {
             array_push($this->openAPINullablesSetToNull, 'embedUrl');
@@ -459,7 +462,7 @@ class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
                 $this->setOpenAPINullablesSetToNull($nullablesSetToNull);
             }
         }
-        $this->container['embedUrl'] = $embedUrl;
+        $this->container['embedUrl'] = $embedUrl === null ? null : new \SensitiveParameterValue($embedUrl);
 
         return $this;
     }
@@ -508,6 +511,12 @@ class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
     public function &offsetGet(mixed $offset)
     {
         self::member($offset);
+        // A credential is held wrapped: what this answers is a copy, which a write doesn't reach.
+        if (($this->container[$offset] ?? null) instanceof \SensitiveParameterValue) {
+            $shown = $this->container[$offset]->getValue();
+
+            return $shown;
+        }
 
         return $this->container[$offset];
     }
@@ -518,7 +527,7 @@ class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
      * @param string $offset
      * @param mixed  $value  Value to be set
      */
-    public function offsetSet($offset, $value): void
+    public function offsetSet($offset, #[\SensitiveParameter] $value): void
     {
         self::member($offset);
         $this->{static::setters()[$offset]}($value);
@@ -552,7 +561,7 @@ class SigningSession implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Sets a member by its name, as its offset does.
      */
-    public function __set(string $name, mixed $value): void
+    public function __set(string $name, #[\SensitiveParameter] mixed $value): void
     {
         $this->offsetSet($name, $value);
     }

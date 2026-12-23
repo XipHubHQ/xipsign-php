@@ -15,6 +15,8 @@ use \XipHub\XipSign\Sdk\ObjectSerializer;
  */
 class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
 {
+    use \XipHub\XipSign\Sdk\HoldsCredential;
+
     use \XipHub\XipSign\Sdk\Unprinted;
 
     public const DISCRIMINATOR = null;
@@ -233,7 +235,7 @@ class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
      * @param mixed[]|null $data Associated array of property values
      *                      initializing the model
      */
-    public function __construct(?array $data = null)
+    public function __construct(#[\SensitiveParameter] ?array $data = null)
     {
         foreach (array_keys($data ?? []) as $name) {
             self::member($name);
@@ -243,6 +245,7 @@ class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
         $this->setIfExists('events', $data ?? [], null);
         $this->setIfExists('createdAt', $data ?? [], null);
         $this->setIfExists('secret', $data ?? [], null);
+        $this->hold('secret');
     }
 
     /**
@@ -427,7 +430,7 @@ class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
      */
     public function getSecret()
     {
-        return $this->container['secret'];
+        return $this->container['secret']?->getValue();
     }
 
     /**
@@ -437,7 +440,7 @@ class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
      *
      * @return self
      */
-    public function setSecret($secret)
+    public function setSecret(#[\SensitiveParameter] $secret)
     {
         if (is_null($secret)) {
             array_push($this->openAPINullablesSetToNull, 'secret');
@@ -449,7 +452,7 @@ class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
                 $this->setOpenAPINullablesSetToNull($nullablesSetToNull);
             }
         }
-        $this->container['secret'] = $secret;
+        $this->container['secret'] = $secret === null ? null : new \SensitiveParameterValue($secret);
 
         return $this;
     }
@@ -474,6 +477,12 @@ class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
     public function &offsetGet(mixed $offset)
     {
         self::member($offset);
+        // A credential is held wrapped: what this answers is a copy, which a write doesn't reach.
+        if (($this->container[$offset] ?? null) instanceof \SensitiveParameterValue) {
+            $shown = $this->container[$offset]->getValue();
+
+            return $shown;
+        }
 
         return $this->container[$offset];
     }
@@ -484,7 +493,7 @@ class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
      * @param string $offset
      * @param mixed  $value  Value to be set
      */
-    public function offsetSet($offset, $value): void
+    public function offsetSet($offset, #[\SensitiveParameter] $value): void
     {
         self::member($offset);
         $this->{static::setters()[$offset]}($value);
@@ -518,7 +527,7 @@ class WebhookCreated implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Sets a member by its name, as its offset does.
      */
-    public function __set(string $name, mixed $value): void
+    public function __set(string $name, #[\SensitiveParameter] mixed $value): void
     {
         $this->offsetSet($name, $value);
     }

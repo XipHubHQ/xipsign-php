@@ -1235,16 +1235,59 @@ final class ClientTest extends TestCase
             ] as $name => [$member, $model, $credential]
         ) {
             self::assertNotEmpty($credential, $name);
-            $shown = $model . self::printed($model) . self::printed([$model]);
+            $shown = $model . self::printed($model) . self::printed([$model])
+                . var_export($model, true) . var_export([$model], true) . print_r((array) $model, true);
             self::assertStringNotContainsString($credential, $shown, $name);
             self::assertStringNotContainsString(str_replace('/', '\/', $credential), $shown, $name);
             self::assertStringContainsString("\"$member\": \"*\"", (string) $model, $name);
             self::assertStringContainsString("[$member] => *", print_r($model, true), $name);
             self::assertStringContainsString(str_replace('/', '\/', $credential), json_encode($model, JSON_THROW_ON_ERROR), $name);
+            // serialize keeps it, and what comes back hides it as before.
+            $back = unserialize(serialize($model));
+            self::assertStringContainsString(str_replace('/', '\/', $credential), json_encode($back, JSON_THROW_ON_ERROR), $name);
+            self::assertStringNotContainsString($credential, $back . self::printed($back) . var_export($back, true), $name);
         }
+
+        // It is read by its offset and its property as by its getter.
+        self::assertSame($sealed->getUrl(), $sealed['url']);
+        self::assertSame($webhook->getSecret(), $webhook->secret);
 
         // Where a webhook is sent is no credential.
         self::assertStringContainsString('[url] => https://hooks.example-app.com/xipsign', print_r($webhook, true));
+    }
+
+    public function testACredentialGivenToAModelStaysOutOfATrace(): void
+    {
+        $secret = 'whsec_' . base64_encode(str_repeat('k', 32));
+        $webhook = new Model\WebhookCreated();
+
+        // A member's name that is none of the model's is refused, and the trace of the refusal holds
+        // no value given beside it.
+        foreach (
+            [
+                'the constructor' => static fn (): mixed => new Model\WebhookCreated(['secret' => $secret, 'secrets' => 1]),
+                'an offset' => static function () use ($webhook, $secret): void {
+                    $webhook['secrets'] = $secret;
+                },
+                'a property' => static function () use ($webhook, $secret): void {
+                    $webhook->secrets = $secret;
+                },
+            ] as $name => $give
+        ) {
+            try {
+                $give();
+                self::fail("$name took a name that is none of the members.");
+            } catch (\InvalidArgumentException $refused) {
+                $arguments = [];
+                foreach ($refused->getTrace() as $frame) {
+                    if (($frame['class'] ?? '') === Model\WebhookCreated::class) {
+                        array_push($arguments, ...($frame['args'] ?? []));
+                    }
+                }
+                self::assertNotEmpty($arguments, $name);
+                self::assertStringNotContainsString($secret, var_export($arguments, true), $name);
+            }
+        }
     }
 
     public function testAnAnswerWithNoAddressPrintsItAsNull(): void
