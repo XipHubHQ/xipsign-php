@@ -172,6 +172,8 @@ final class ContractTest extends TestCase
                 new Model\SignSigningRequestFieldsInner(['field' => self::ID, 'checked' => false]),
             ],
             'timeZone' => 'America/New_York',
+            // The API takes exactly one of instruction and reference.
+            'instruction' => 'Sign the closing agreement.',
         ]);
         $standIn = StandIn::answering($sign['success'], $sign['example']);
 
