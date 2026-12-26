@@ -10,9 +10,11 @@ use XipHub\XipSign\Sdk\Model\ModelInterface;
  * Reads a body as the model it is: a call's answer, a refusal, or a webhook's event. The body is a
  * JSON object; each member it holds that a model names, a nested model's among them, is null or of
  * the JSON type the model gives it, and each item of a list is of the list's, a time being RFC
- * 3339's date-time as the API's document has it; and each model it builds holds its required
- * members. A body of another shape reads as none rather than as a value, where the generator's
- * reader alone would read "false" as true and "tomorrow" as a time.
+ * 3339's date-time as the API's document has it and a day its full-date; and each model it builds
+ * holds its required members. A value that is one of several kinds is held to its kind: a known
+ * kind to its own members, and a kind added later to no other than the kind. A body of another shape
+ * reads as none rather than as a value, where the generator's reader alone would read "false" as
+ * true and "tomorrow" as a time.
  *
  * @internal
  */
@@ -44,7 +46,7 @@ final class Answer
 
     // Whether a value as JSON gives it is of the type a model names, in the format it names: each
     // item of a list of the list's, and each member of a model's object of the type it gives it. Any
-    // other type is none, and so is a time in a format other than date-time.
+    // other type is none, and so is a time in a format other than date-time and date.
     private static function typed(mixed $value, string $type, ?string $format): bool
     {
         if (str_ends_with($type, '[]')) {
@@ -67,7 +69,11 @@ final class Answer
             'bool' => is_bool($value),
             'object' => $value instanceof \stdClass,
             'mixed' => true,
-            '\DateTime' => $format === 'date-time' && is_string($value) && self::dateTime($value),
+            '\DateTime' => is_string($value) && match ($format) {
+                'date-time' => self::dateTime($value),
+                'date' => self::day($value),
+                default => false,
+            },
             default => $value instanceof \stdClass
                 && is_a($type, ModelInterface::class, true)
                 && self::members($value, $type),
@@ -75,12 +81,31 @@ final class Answer
     }
 
     // Whether each member an object holds that a model names is null or of the type the model gives
-    // it. Whether a null is taken is the model's, which whole() asks.
+    // it. Whether a null is taken is the model's, which whole() asks. A value of one of several kinds
+    // holds each of its kind's members, and no other but its kind is read.
     private static function members(\stdClass $object, string $class): bool
     {
         $names = $class::attributeMap();
         $formats = $class::openAPIFormats();
-        foreach ($class::openAPITypes() as $property => $type) {
+        $types = $class::openAPITypes();
+        if (method_exists($class, 'kinds')) {
+            $kind = $object->kind ?? null;
+            if (!is_string($kind)) {
+                return false;
+            }
+            $own = $class::kinds()[$kind] ?? [];
+            foreach ($own as $name) {
+                if (!isset($object->{$name})) {
+                    return false;
+                }
+            }
+            $types = array_filter(
+                $types,
+                static fn (string $property): bool => in_array($names[$property], ['kind', ...$own], true),
+                ARRAY_FILTER_USE_KEY,
+            );
+        }
+        foreach ($types as $property => $type) {
             $name = $names[$property];
             if (
                 property_exists($object, $name)
@@ -94,17 +119,19 @@ final class Answer
         return true;
     }
 
-    // Whether a text is RFC 3339's date-time as the API's document has it, its day one its month
-    // has: PHP reads a day past its month's last as one of the next month.
+    // Whether a text is RFC 3339's date-time as the API's document has it, its day one its month has.
     private static function dateTime(string $text): bool
     {
-        if (preg_match(self::DATE_TIME, $text) !== 1) {
-            return false;
-        }
-        $date = substr($text, 0, 10);
-        $day = \DateTimeImmutable::createFromFormat('!Y-m-d', $date);
+        return preg_match(self::DATE_TIME, $text) === 1 && self::day(substr($text, 0, 10));
+    }
 
-        return $day !== false && $day->format('Y-m-d') === $date;
+    // Whether a text is a day its month has, as 2026-12-10 is: PHP reads a day past its month's last
+    // as one of the next month.
+    private static function day(string $text): bool
+    {
+        $day = \DateTimeImmutable::createFromFormat('!Y-m-d', $text);
+
+        return $day !== false && $day->format('Y-m-d') === $text;
     }
 
     // Whether each model a value holds, the value among them, holds its required members.

@@ -1,12 +1,12 @@
 <?php
 
-// The client: it starts only with a key a header can carry, sends its key to the API alone, through
-// no proxy over http, keeps it out of everything printed, follows no redirect, reads what the API
-// answers, refuses an answer that lacks a member or holds one of another type, and answers a
-// failure with one error, which keeps the API's refusal, its headers among it, and the status, and
-// nothing else of an answer. A model reaches each of its members by its name, as an offset or as a
-// property, a member by reference, so that a write into it lands, and refuses any other name, which
-// no request could carry, before anything is sent; a send or a print leaves each element of a
+// The client: it starts only with an API key or an access token a header can carry, sends it to the
+// API alone, through no proxy over http, keeps it out of everything printed, follows no redirect,
+// reads what the API answers, refuses an answer that lacks a member or holds one of another type, and
+// answers a failure with one error, which keeps the API's refusal, its headers among it, and the
+// status, and nothing else of an answer. A model reaches each of its members by its name, as an offset
+// or as a property, a member by reference, so that a write into it lands, and refuses any other name,
+// which no request could carry, before anything is sent; a send or a print leaves each element of a
 // model's arrays as it was, whatever refers to it; what the API checks of a request is left to the
 // API.
 
@@ -96,6 +96,17 @@ final class ClientTest extends TestCase
     private static function envelopeWith(\Closure $change): Model\Envelope
     {
         return ObjectSerializer::deserialize(json_decode(self::with(self::example('getEnvelope'), $change)), Model\Envelope::class);
+    }
+
+    // What a signing request shows as filled in, read from the document's example with its first
+    // value the one given.
+    private static function filledValue(array $value): Model\SigningRequestFilledInnerValue
+    {
+        $signing = self::with(self::example('getSigningRequest'), static function (array &$members) use ($value): void {
+            $members['filled'][0]['value'] = $value;
+        });
+
+        return StandIn::answering(200, $signing)->client(StandIn::TOKEN)->getSigningRequest(self::ID)->getFilled()[0]->getValue();
     }
 
     public function testTheClientRefusesToStartWithoutAKeyARequestCanCarry(): void
@@ -278,7 +289,7 @@ final class ClientTest extends TestCase
         self::assertSame(['Bearer key-b'], $b->requests[0]->getHeader('Authorization'));
     }
 
-    public function testACallMayTake90SecondsUnlessTheClientIsGivenAnotherTimeout(): void
+    public function testACallMayTake120SecondsUnlessTheClientIsGivenAnotherTimeout(): void
     {
         $usual = StandIn::answering(200, self::example('getEnvelope'));
         $own = StandIn::answering(200, self::example('getEnvelope'));
@@ -286,7 +297,7 @@ final class ClientTest extends TestCase
         $usual->client()->getEnvelope(self::ID);
         $own->client(timeout: 5)->getEnvelope(self::ID);
 
-        self::assertEquals(90, $usual->options[0]['timeout']);
+        self::assertEquals(120, $usual->options[0]['timeout']);
         self::assertEquals(5, $own->options[0]['timeout']);
     }
 
@@ -298,6 +309,33 @@ final class ClientTest extends TestCase
 
         self::assertStringNotContainsString('example-key', self::printed($client));
         self::assertStringNotContainsString('example-key', self::printed(new XipSign('example-key')));
+    }
+
+    public function testAnAccessTokenIsSentToTheApiAloneAndShownNowhere(): void
+    {
+        // A connected app's access token is the client's one credential in a key's place.
+        // One short enough that a trace, which keeps the first 15 characters of an argument, would
+        // show it whole.
+        $token = 'example-token';
+        $standIn = StandIn::answering(200, self::example('getConnection'));
+        $client = $standIn->client($token);
+
+        $client->getConnection();
+        $client->getConfig()->setHost('https://example.com');
+        $client->getConnection();
+        // Written out in these two, so that no closure captures the token into an error's trace.
+        $refused = self::failureOf(static fn () => StandIn::answering(401, self::REFUSAL)->client('example-token')->getConnection());
+        $unanswered = self::failureOf(
+            static fn () => (new StandIn(static fn (RequestInterface $sent) => new ConnectException('No answer.', $sent)))
+                ->client('example-token')->getConnection(),
+        );
+
+        self::assertSame(["Bearer $token"], $standIn->requests[0]->getHeader('Authorization'));
+        self::assertFalse($standIn->requests[1]->hasHeader('Authorization'));
+        foreach ([$client, new XipSign($token), $refused, $unanswered] as $value) {
+            self::assertStringNotContainsString($token, self::printed($value));
+        }
+        self::assertStringNotContainsString($token, $refused . $unanswered);
     }
 
     public function testARedirectIsNotFollowed(): void
@@ -819,6 +857,136 @@ final class ClientTest extends TestCase
         self::assertFalse(isset($envelope->recipients[0]->locale));
     }
 
+    public function testARoleAStatusAndAMemberOfAnApproversOrAHandOverAreRead(): void
+    {
+        $gained = self::with(self::example('getEnvelope'), static function (array &$members): void {
+            $members['recipients'][0]['role'] = 'approver';
+            $members['recipients'][0]['status'] = 'handed_off';
+            $members['recipients'][0]['host_email'] = 'sam.okafor@example.com';
+            $members['recipients'][0]['approved_at'] = '2026-12-10T21:12:04.000Z';
+            $members['recipients'][0]['handed_off_at'] = '2026-12-10T21:13:04.000Z';
+            $members['recipients'][0]['handed_off_to'] = self::ID;
+        });
+        $standIn = StandIn::answering(200, $gained);
+
+        $recipient = $standIn->client()->getEnvelope(self::ID)->getRecipients()[0];
+
+        self::assertSame('approver', $recipient->getRole());
+        self::assertSame('handed_off', $recipient->getStatus());
+        self::assertSame('sam.okafor@example.com', $recipient->getHostEmail());
+        self::assertSame('2026-12-10T21:12:04+00:00', $recipient->getApprovedAt()?->format(\DateTimeInterface::ATOM));
+        self::assertSame('2026-12-10T21:13:04+00:00', $recipient->getHandedOffAt()?->format(\DateTimeInterface::ATOM));
+        self::assertSame(self::ID, $recipient->getHandedOffTo());
+    }
+
+    public function testARoleAStatusAFieldsKindAndAnErrorCodeAddedLaterAreRead(): void
+    {
+        // Each comes as the API writes it, a member beside it that the SDK has never seen.
+        $envelope = self::with(self::example('getEnvelope'), static function (array &$members): void {
+            $members['recipients'][0]['role'] = 'witness';
+            $members['recipients'][0]['status'] = 'witnessed';
+        });
+        $signing = self::with(self::example('getSigningRequest'), static function (array &$members): void {
+            $members['fields'][0]['kind'] = 'stamp';
+            $members['fields'][0]['ink'] = 'blue';
+            $members['filled'][0]['kind'] = 'stamp';
+        });
+        $refusal = '{"error":{"code":"license_required","message":"stand-in","request_id":"' . self::ID . '"}}';
+
+        $recipient = StandIn::answering(200, $envelope)->client()->getEnvelope(self::ID)->getRecipients()[0];
+        $request = StandIn::answering(200, $signing)->client(StandIn::TOKEN)->getSigningRequest(self::ID);
+        $failure = self::failureOf(static fn () => StandIn::answering(403, $refusal)->client()->getEnvelope(self::ID));
+
+        self::assertSame('witness', $recipient->getRole());
+        self::assertSame('witnessed', $recipient->getStatus());
+        self::assertSame('stamp', $request->getFields()[0]->getKind());
+        self::assertSame('stamp', $request->getFilled()[0]->getKind());
+        self::assertSame('license_required', $failure->getRefusal()?->getError()->getCode());
+    }
+
+    public function testWhatIsShownAsFilledInIsReadByItsKind(): void
+    {
+        $sha256 = str_repeat('a', 64);
+        $values = [
+            'text' => [['text' => '$250,000'], static fn (object $value) => $value->getText(), '$250,000'],
+            'day' => [['day' => '2026-12-10'], static fn (object $value) => $value->getDay()?->format('Y-m-d'), '2026-12-10'],
+            'checkbox' => [['checked' => false], static fn (object $value) => $value->getChecked(), false],
+            'file' => [['name' => 'Insurance.pdf'], static fn (object $value) => $value->getName(), 'Insurance.pdf'],
+            'mark' => [
+                ['mark_sha256' => $sha256, 'signer' => ['name' => 'Jordan Reyes']],
+                static fn (object $value) => [$value->getMarkSha256(), $value->getSigner()?->getName()],
+                [$sha256, 'Jordan Reyes'],
+            ],
+        ];
+
+        foreach ($values as $kind => [$members, $read, $expected]) {
+            $value = self::filledValue(['kind' => $kind] + $members);
+
+            self::assertSame($kind, $value->getKind());
+            self::assertSame($expected, $read($value), $kind);
+        }
+    }
+
+    public function testAKindOfFilledInValueAddedLaterIsHandedOnAsItCame(): void
+    {
+        // Its members, one a known kind has among them, are read by no getter: getAnswered holds
+        // them, and json_encode writes each of them.
+        $came = ['kind' => 'stamp', 'text' => 7, 'ink' => 'blue'];
+
+        $value = self::filledValue($came);
+
+        self::assertSame('stamp', $value->getKind());
+        self::assertNull($value->getText());
+        self::assertEquals((object) $came, $value->getAnswered());
+        self::assertEquals((object) $came, json_decode(json_encode($value, JSON_THROW_ON_ERROR)));
+    }
+
+    public function testAMemberAddedLaterToAKnownKindOfFilledInValueIsKeptAsItCame(): void
+    {
+        $came = ['kind' => 'text', 'text' => '$250,000', 'ink' => 'blue'];
+
+        $value = self::filledValue($came);
+
+        self::assertSame('$250,000', $value->getText());
+        self::assertEquals((object) $came, $value->getAnswered());
+    }
+
+    public function testAKnownKindOfFilledInValueWithoutItsOwnMembersIsRefused(): void
+    {
+        $values = [
+            'no kind' => ['text' => '$250,000'],
+            'a kind that is no text' => ['kind' => 7],
+            'a text with none' => ['kind' => 'text'],
+            'a day that is a word' => ['kind' => 'day', 'day' => 'tomorrow'],
+            'a day its month lacks' => ['kind' => 'day', 'day' => '2026-02-31'],
+            'a tick as a word' => ['kind' => 'checkbox', 'checked' => 'true'],
+            'a mark with no signer' => ['kind' => 'mark', 'mark_sha256' => str_repeat('a', 64)],
+        ];
+
+        foreach ($values as $name => $value) {
+            $failure = self::failureOf(static fn () => self::filledValue($value));
+
+            self::assertSame(Messages::ANSWER_UNREADABLE, $failure->getMessage(), $name);
+        }
+    }
+
+    public function testADeletedWebhookIsAnsweredByA204Alone(): void
+    {
+        $deleted = StandIn::answering(204, '');
+
+        $deleted->client(StandIn::TOKEN)->deleteWebhook(self::ID);
+
+        self::assertSame('DELETE', $deleted->requests[0]->getMethod());
+
+        // A gateway's page at 200 is not taken for a deletion.
+        foreach (['<html></html>', ''] as $body) {
+            $failure = self::failureOf(static fn () => StandIn::answering(200, $body)->client(StandIn::TOKEN)->deleteWebhook(self::ID));
+
+            self::assertSame(Messages::ANSWER_UNREADABLE, $failure->getMessage(), $body);
+            self::assertSame(200, $failure->getCode(), $body);
+        }
+    }
+
     public function testASizePast32BitsIsRead(): void
     {
         $size = 5 << 30;
@@ -971,6 +1139,13 @@ final class ClientTest extends TestCase
                 'template-1',
                 self::bodyOf('createEnvelopeFromTemplate', Model\CreateEnvelopeFromTemplate::class),
             ),
+            'getSigningRequest' => static fn (XipSign $client, ?string $id) => $client->getSigningRequest($id),
+            'signSigningRequest' => static fn (XipSign $client, ?string $id) => $client->signSigningRequest(
+                $id,
+                'sign-1',
+                self::bodyOf('signSigningRequest', Model\SignSigningRequest::class),
+            ),
+            'deleteWebhook' => static fn (XipSign $client, ?string $id) => $client->deleteWebhook($id),
         ];
         foreach ($calls as $operation => $call) {
             foreach (['', '.', '..', null] as $id) {
@@ -990,13 +1165,18 @@ final class ClientTest extends TestCase
         self::assertSame('/envelopes/...', $standIn->requests[0]->getUri()->getPath());
     }
 
-    public function testARecipientIsSentAsASignerUnlessSetToGetACopy(): void
+    public function testARecipientIsSentAsASignerUnlessSetToApproveOrToGetACopy(): void
     {
         $signer = static fn () => new Model\CreateEnvelopeRecipientsInner([
             'name' => 'Jordan Reyes',
             'email' => 'jordan.reyes@example.com',
         ]);
-        foreach (['signer' => $signer(), 'copy' => $signer()->setRole('copy')] as $role => $recipient) {
+        $roles = [
+            'signer' => $signer(),
+            'approver' => $signer()->setRole('approver'),
+            'copy' => $signer()->setRole('copy'),
+        ];
+        foreach ($roles as $role => $recipient) {
             $standIn = StandIn::answering(201, self::example('createEnvelope'));
             $body = self::bodyOf('createEnvelope', Model\CreateEnvelope::class)->setRecipients([$recipient]);
 
@@ -1004,6 +1184,22 @@ final class ClientTest extends TestCase
 
             self::assertSame($role, self::sent($standIn, 0)->recipients[0]->role);
         }
+    }
+
+    public function testARecipientsHostIsSent(): void
+    {
+        $standIn = StandIn::answering(201, self::example('createEnvelope'));
+        $body = self::bodyOf('createEnvelope', Model\CreateEnvelope::class)->setRecipients([
+            new Model\CreateEnvelopeRecipientsInner([
+                'name' => 'Jordan Reyes',
+                'email' => 'jordan.reyes@example.com',
+                'hostEmail' => 'sam.okafor@example.com',
+            ]),
+        ]);
+
+        $standIn->client()->createEnvelope('hosted-1', $body);
+
+        self::assertSame('sam.okafor@example.com', self::sent($standIn, 0)->recipients[0]->host_email);
     }
 
     public function testTheAddressesAnAnswerHoldsPrintAsAStar(): void
@@ -1019,19 +1215,91 @@ final class ClientTest extends TestCase
             self::bodyOf('createDraft', Model\CreateDraft::class),
         );
 
+        $signing = StandIn::answering(200, self::example('getSigningRequest'))->client(StandIn::TOKEN)->getSigningRequest(self::ID);
+        $webhook = StandIn::answering(201, self::example('createWebhook'))->client(StandIn::TOKEN)->createWebhook(
+            'webhook-1',
+            self::bodyOf('createWebhook', Model\CreateWebhook::class),
+        );
+
+        // A signing request's document's address is held two models down, and a new webhook's secret
+        // is a credential as they are.
         foreach (
             [
-                'url' => [$sealed, $sealed->getUrl()],
-                'embed_url' => [$session, $session->getEmbedUrl()],
-                'prepare_url' => [$draft, $draft->getPrepareUrl()],
-            ] as $member => [$model, $address]
+                'the sealed copy' => ['url', $sealed, $sealed->getUrl()],
+                'the signing session' => ['embed_url', $session, $session->getEmbedUrl()],
+                'the draft' => ['prepare_url', $draft, $draft->getPrepareUrl()],
+                "a signing request's document" => ['url', $signing, $signing->getDocuments()[0]->getLink()->getUrl()],
+                "a signing request's one document" => ['url', $signing->getDocuments()[0], $signing->getDocuments()[0]->getLink()->getUrl()],
+                "a signing request's document's link" => ['url', $signing->getDocuments()[0]->getLink(), $signing->getDocuments()[0]->getLink()->getUrl()],
+                'a new webhook' => ['secret', $webhook, $webhook->getSecret()],
+            ] as $name => [$member, $model, $credential]
         ) {
-            self::assertNotEmpty($address, $member);
-            $shown = $model . self::printed($model) . self::printed([$model]);
-            self::assertStringNotContainsString($address, $shown, $member);
-            self::assertStringNotContainsString(str_replace('/', '\/', $address), $shown, $member);
-            self::assertStringContainsString("\"$member\": \"*\"", (string) $model);
-            self::assertStringContainsString("[$member] => *", print_r($model, true));
+            self::assertNotEmpty($credential, $name);
+            $shown = $model . self::printed($model) . self::printed([$model])
+                . var_export($model, true) . var_export([$model], true) . print_r((array) $model, true);
+            self::assertStringNotContainsString($credential, $shown, $name);
+            self::assertStringNotContainsString(str_replace('/', '\/', $credential), $shown, $name);
+            self::assertStringContainsString("\"$member\": \"*\"", (string) $model, $name);
+            self::assertStringContainsString("[$member] => *", print_r($model, true), $name);
+            self::assertStringContainsString(str_replace('/', '\/', $credential), json_encode($model, JSON_THROW_ON_ERROR), $name);
+            // serialize keeps it, and what comes back hides it as before.
+            $back = unserialize(serialize($model));
+            self::assertEquals($model, $back, $name);
+            self::assertStringContainsString(str_replace('/', '\/', $credential), json_encode($back, JSON_THROW_ON_ERROR), $name);
+            self::assertStringNotContainsString($credential, $back . self::printed($back) . var_export($back, true), $name);
+        }
+
+        // It is read by its offset and its property as by its getter.
+        self::assertSame($sealed->getUrl(), $sealed['url']);
+        self::assertSame($webhook->getSecret(), $webhook->secret);
+
+        // A write into what a credential's property or offset answers reaches nothing, whether the
+        // model holds one or not.
+        foreach ([$session, new Model\SigningSession()] as $model) {
+            $held = $model->getEmbedUrl();
+            $taken = &$model->embedUrl;
+            $taken = 'https://example.com/taken';
+            $offset = &$model['embedUrl'];
+            $offset = 'https://example.com/taken';
+            self::assertSame($held, $model->getEmbedUrl());
+            unset($taken, $offset);
+        }
+
+        // Where a webhook is sent is no credential.
+        self::assertStringContainsString('[url] => https://hooks.example-app.com/xipsign', print_r($webhook, true));
+    }
+
+    public function testACredentialGivenToAModelStaysOutOfATrace(): void
+    {
+        $secret = 'whsec_' . base64_encode(str_repeat('k', 32));
+        $webhook = new Model\WebhookCreated();
+
+        // A member's name that is none of the model's is refused, and the trace of the refusal holds
+        // no value given beside it.
+        foreach (
+            [
+                'the constructor' => static fn (): mixed => new Model\WebhookCreated(['secret' => $secret, 'secrets' => 1]),
+                'an offset' => static function () use ($webhook, $secret): void {
+                    $webhook['secrets'] = $secret;
+                },
+                'a property' => static function () use ($webhook, $secret): void {
+                    $webhook->secrets = $secret;
+                },
+            ] as $name => $give
+        ) {
+            try {
+                $give();
+                self::fail("$name took a name that is none of the members.");
+            } catch (\InvalidArgumentException $refused) {
+                $arguments = [];
+                foreach ($refused->getTrace() as $frame) {
+                    if (($frame['class'] ?? '') === Model\WebhookCreated::class) {
+                        array_push($arguments, ...($frame['args'] ?? []));
+                    }
+                }
+                self::assertNotEmpty($arguments, $name);
+                self::assertStringNotContainsString($secret, var_export($arguments, true), $name);
+            }
         }
     }
 

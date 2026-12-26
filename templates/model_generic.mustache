@@ -234,7 +234,7 @@
      * @param mixed[]|null $data Associated array of property values
      *                      initializing the model
      */
-    public function __construct(?array $data = null)
+    public function __construct({{#vendorExtensions.x-xipsign-holds-credential}}#[\SensitiveParameter] {{/vendorExtensions.x-xipsign-holds-credential}}?array $data = null)
     {
         {{#parentSchema}}
         parent::__construct($data);
@@ -245,6 +245,9 @@
         }
         {{#vars}}
         $this->setIfExists('{{name}}', $data ?? [], {{#defaultValue}}{{{defaultValue}}}{{/defaultValue}}{{^defaultValue}}null{{/defaultValue}});
+        {{#vendorExtensions.x-xipsign-credential}}
+        $this->container['{{name}}'] = \{{invokerPackage}}\Credential::of($this->container['{{name}}']);
+        {{/vendorExtensions.x-xipsign-credential}}
         {{/vars}}
         {{#discriminator}}
 
@@ -271,6 +274,17 @@
         $this->container[$variableName] = $fields[$variableName] ?? $defaultValue;
     }
 
+    {{#vendorExtensions.x-kinds}}
+    /**
+     * The members each kind of the value has besides its kind, by the API's names: a known kind is held
+     * to its own.
+     */
+    public static function kinds(): array
+    {
+        return [{{{.}}}];
+    }
+
+    {{/vendorExtensions.x-kinds}}
     /**
      * Whether a name is one of the model's members.
      */
@@ -398,7 +412,7 @@
      */
     public function {{getter}}()
     {
-        return $this->container['{{name}}'];
+        return $this->container['{{name}}']{{#vendorExtensions.x-xipsign-credential}}?->value(){{/vendorExtensions.x-xipsign-credential}};
     }
 
     /**
@@ -411,7 +425,7 @@
      * @deprecated
     {{/deprecated}}
      */
-    public function {{setter}}(${{name}})
+    public function {{setter}}({{#vendorExtensions.x-xipsign-credential}}#[\SensitiveParameter] {{/vendorExtensions.x-xipsign-credential}}${{name}})
     {
         {{#isNullable}}
         if (is_null(${{name}})) {
@@ -494,7 +508,7 @@
         }
         {{/minItems}}
         {{/hasValidation}}
-        $this->container['{{name}}'] = ${{name}};
+        $this->container['{{name}}'] = {{#vendorExtensions.x-xipsign-credential}}\{{invokerPackage}}\Credential::of({{/vendorExtensions.x-xipsign-credential}}${{name}}{{#vendorExtensions.x-xipsign-credential}}){{/vendorExtensions.x-xipsign-credential}};
 
         return $this;
     }
@@ -522,6 +536,16 @@
     public function &offsetGet(mixed $offset)
     {
         self::member($offset);
+        {{#vars}}
+        {{#vendorExtensions.x-xipsign-credential}}
+        // A credential is held wrapped: what this answers is a copy, which a write doesn't reach.
+        if ($offset === '{{name}}') {
+            $shown = $this->container['{{name}}']?->value();
+
+            return $shown;
+        }
+        {{/vendorExtensions.x-xipsign-credential}}
+        {{/vars}}
 
         return $this->container[$offset];
     }
@@ -534,7 +558,7 @@
      *
      * @return void
      */
-    public function offsetSet($offset, $value): void
+    public function offsetSet($offset, {{#vendorExtensions.x-xipsign-holds-credential}}#[\SensitiveParameter] {{/vendorExtensions.x-xipsign-holds-credential}}$value): void
     {
         self::member($offset);
         $this->{static::setters()[$offset]}($value);
@@ -561,6 +585,9 @@
     /**
      * Gets a member by its name, as its offset does: by reference, so that a write into it lands in
      * the model.
+     {{#vendorExtensions.x-xipsign-holds-credential}}
+     * A credential is the exception: what is answered is a copy, so set it by its name or its setter.
+     {{/vendorExtensions.x-xipsign-holds-credential}}
      */
     public function &__get(string $name): mixed
     {
@@ -570,7 +597,7 @@
     /**
      * Sets a member by its name, as its offset does.
      */
-    public function __set(string $name, mixed $value): void
+    public function __set(string $name, {{#vendorExtensions.x-xipsign-holds-credential}}#[\SensitiveParameter] {{/vendorExtensions.x-xipsign-holds-credential}}mixed $value): void
     {
         $this->offsetSet($name, $value);
     }

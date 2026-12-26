@@ -35,10 +35,14 @@ class EnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \JsonSeria
         'name' => 'string',
         'email' => 'string',
         'role' => 'string',
+        'hostEmail' => 'string',
         'status' => 'string',
         'signedAt' => '\DateTime',
+        'approvedAt' => '\DateTime',
         'declinedAt' => '\DateTime',
-        'declineReason' => 'string'
+        'declineReason' => 'string',
+        'handedOffAt' => '\DateTime',
+        'handedOffTo' => 'string'
     ];
 
     /**
@@ -54,10 +58,14 @@ class EnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \JsonSeria
         'name' => null,
         'email' => 'email',
         'role' => null,
+        'hostEmail' => 'email',
         'status' => null,
         'signedAt' => 'date-time',
+        'approvedAt' => 'date-time',
         'declinedAt' => 'date-time',
-        'declineReason' => null
+        'declineReason' => null,
+        'handedOffAt' => 'date-time',
+        'handedOffTo' => null
     ];
 
     /**
@@ -71,10 +79,14 @@ class EnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \JsonSeria
         'name' => false,
         'email' => false,
         'role' => false,
+        'hostEmail' => true,
         'status' => false,
         'signedAt' => true,
+        'approvedAt' => true,
         'declinedAt' => true,
-        'declineReason' => true
+        'declineReason' => true,
+        'handedOffAt' => true,
+        'handedOffTo' => true
     ];
 
     /**
@@ -162,10 +174,14 @@ class EnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \JsonSeria
         'name' => 'name',
         'email' => 'email',
         'role' => 'role',
+        'hostEmail' => 'host_email',
         'status' => 'status',
         'signedAt' => 'signed_at',
+        'approvedAt' => 'approved_at',
         'declinedAt' => 'declined_at',
-        'declineReason' => 'decline_reason'
+        'declineReason' => 'decline_reason',
+        'handedOffAt' => 'handed_off_at',
+        'handedOffTo' => 'handed_off_to'
     ];
 
     /**
@@ -179,10 +195,14 @@ class EnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \JsonSeria
         'name' => 'setName',
         'email' => 'setEmail',
         'role' => 'setRole',
+        'hostEmail' => 'setHostEmail',
         'status' => 'setStatus',
         'signedAt' => 'setSignedAt',
+        'approvedAt' => 'setApprovedAt',
         'declinedAt' => 'setDeclinedAt',
-        'declineReason' => 'setDeclineReason'
+        'declineReason' => 'setDeclineReason',
+        'handedOffAt' => 'setHandedOffAt',
+        'handedOffTo' => 'setHandedOffTo'
     ];
 
     /**
@@ -196,10 +216,14 @@ class EnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \JsonSeria
         'name' => 'getName',
         'email' => 'getEmail',
         'role' => 'getRole',
+        'hostEmail' => 'getHostEmail',
         'status' => 'getStatus',
         'signedAt' => 'getSignedAt',
+        'approvedAt' => 'getApprovedAt',
         'declinedAt' => 'getDeclinedAt',
-        'declineReason' => 'getDeclineReason'
+        'declineReason' => 'getDeclineReason',
+        'handedOffAt' => 'getHandedOffAt',
+        'handedOffTo' => 'getHandedOffTo'
     ];
 
     /**
@@ -265,10 +289,14 @@ class EnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \JsonSeria
         $this->setIfExists('name', $data ?? [], null);
         $this->setIfExists('email', $data ?? [], null);
         $this->setIfExists('role', $data ?? [], null);
+        $this->setIfExists('hostEmail', $data ?? [], null);
         $this->setIfExists('status', $data ?? [], null);
         $this->setIfExists('signedAt', $data ?? [], null);
+        $this->setIfExists('approvedAt', $data ?? [], null);
         $this->setIfExists('declinedAt', $data ?? [], null);
         $this->setIfExists('declineReason', $data ?? [], null);
+        $this->setIfExists('handedOffAt', $data ?? [], null);
+        $this->setIfExists('handedOffTo', $data ?? [], null);
     }
 
     /**
@@ -336,17 +364,29 @@ class EnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \JsonSeria
         if ($this->container['role'] === null) {
             $invalidProperties[] = "'role' can't be null";
         }
+        if ($this->container['hostEmail'] === null && !$this->isNullableSetToNull('hostEmail')) {
+            $invalidProperties[] = "'hostEmail' is missing";
+        }
         if ($this->container['status'] === null) {
             $invalidProperties[] = "'status' can't be null";
         }
         if ($this->container['signedAt'] === null && !$this->isNullableSetToNull('signedAt')) {
             $invalidProperties[] = "'signedAt' is missing";
         }
+        if ($this->container['approvedAt'] === null && !$this->isNullableSetToNull('approvedAt')) {
+            $invalidProperties[] = "'approvedAt' is missing";
+        }
         if ($this->container['declinedAt'] === null && !$this->isNullableSetToNull('declinedAt')) {
             $invalidProperties[] = "'declinedAt' is missing";
         }
         if ($this->container['declineReason'] === null && !$this->isNullableSetToNull('declineReason')) {
             $invalidProperties[] = "'declineReason' is missing";
+        }
+        if ($this->container['handedOffAt'] === null && !$this->isNullableSetToNull('handedOffAt')) {
+            $invalidProperties[] = "'handedOffAt' is missing";
+        }
+        if ($this->container['handedOffTo'] === null && !$this->isNullableSetToNull('handedOffTo')) {
+            $invalidProperties[] = "'handedOffTo' is missing";
         }
         return $invalidProperties;
     }
@@ -483,6 +523,40 @@ class EnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \JsonSeria
     }
 
     /**
+     * Gets hostEmail
+     *
+     * @return string
+     */
+    public function getHostEmail()
+    {
+        return $this->container['hostEmail'];
+    }
+
+    /**
+     * Sets hostEmail
+     *
+     * @param string $hostEmail
+     *
+     * @return self
+     */
+    public function setHostEmail($hostEmail)
+    {
+        if (is_null($hostEmail)) {
+            array_push($this->openAPINullablesSetToNull, 'hostEmail');
+        } else {
+            $nullablesSetToNull = $this->getOpenAPINullablesSetToNull();
+            $index = array_search('hostEmail', $nullablesSetToNull);
+            if ($index !== FALSE) {
+                unset($nullablesSetToNull[$index]);
+                $this->setOpenAPINullablesSetToNull($nullablesSetToNull);
+            }
+        }
+        $this->container['hostEmail'] = $hostEmail;
+
+        return $this;
+    }
+
+    /**
      * Gets status
      *
      * @return string
@@ -536,6 +610,40 @@ class EnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \JsonSeria
             }
         }
         $this->container['signedAt'] = $signedAt;
+
+        return $this;
+    }
+
+    /**
+     * Gets approvedAt
+     *
+     * @return \DateTime
+     */
+    public function getApprovedAt()
+    {
+        return $this->container['approvedAt'];
+    }
+
+    /**
+     * Sets approvedAt
+     *
+     * @param \DateTime $approvedAt
+     *
+     * @return self
+     */
+    public function setApprovedAt($approvedAt)
+    {
+        if (is_null($approvedAt)) {
+            array_push($this->openAPINullablesSetToNull, 'approvedAt');
+        } else {
+            $nullablesSetToNull = $this->getOpenAPINullablesSetToNull();
+            $index = array_search('approvedAt', $nullablesSetToNull);
+            if ($index !== FALSE) {
+                unset($nullablesSetToNull[$index]);
+                $this->setOpenAPINullablesSetToNull($nullablesSetToNull);
+            }
+        }
+        $this->container['approvedAt'] = $approvedAt;
 
         return $this;
     }
@@ -604,6 +712,74 @@ class EnvelopeRecipientsInner implements ModelInterface, ArrayAccess, \JsonSeria
             }
         }
         $this->container['declineReason'] = $declineReason;
+
+        return $this;
+    }
+
+    /**
+     * Gets handedOffAt
+     *
+     * @return \DateTime
+     */
+    public function getHandedOffAt()
+    {
+        return $this->container['handedOffAt'];
+    }
+
+    /**
+     * Sets handedOffAt
+     *
+     * @param \DateTime $handedOffAt
+     *
+     * @return self
+     */
+    public function setHandedOffAt($handedOffAt)
+    {
+        if (is_null($handedOffAt)) {
+            array_push($this->openAPINullablesSetToNull, 'handedOffAt');
+        } else {
+            $nullablesSetToNull = $this->getOpenAPINullablesSetToNull();
+            $index = array_search('handedOffAt', $nullablesSetToNull);
+            if ($index !== FALSE) {
+                unset($nullablesSetToNull[$index]);
+                $this->setOpenAPINullablesSetToNull($nullablesSetToNull);
+            }
+        }
+        $this->container['handedOffAt'] = $handedOffAt;
+
+        return $this;
+    }
+
+    /**
+     * Gets handedOffTo
+     *
+     * @return string
+     */
+    public function getHandedOffTo()
+    {
+        return $this->container['handedOffTo'];
+    }
+
+    /**
+     * Sets handedOffTo
+     *
+     * @param string $handedOffTo
+     *
+     * @return self
+     */
+    public function setHandedOffTo($handedOffTo)
+    {
+        if (is_null($handedOffTo)) {
+            array_push($this->openAPINullablesSetToNull, 'handedOffTo');
+        } else {
+            $nullablesSetToNull = $this->getOpenAPINullablesSetToNull();
+            $index = array_search('handedOffTo', $nullablesSetToNull);
+            if ($index !== FALSE) {
+                unset($nullablesSetToNull[$index]);
+                $this->setOpenAPINullablesSetToNull($nullablesSetToNull);
+            }
+        }
+        $this->container['handedOffTo'] = $handedOffTo;
 
         return $this;
     }

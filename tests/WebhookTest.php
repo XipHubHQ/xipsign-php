@@ -10,6 +10,7 @@ namespace XipHub\XipSign\Sdk\Tests;
 use PHPUnit\Framework\TestCase;
 use XipHub\XipSign\Sdk\Messages;
 use XipHub\XipSign\Sdk\Model\WebhookEvent;
+use XipHub\XipSign\Sdk\Tests\Support\Contract;
 use XipHub\XipSign\Sdk\WebhookCheck;
 use XipHub\XipSign\Sdk\WebhookVerificationException;
 use XipHub\XipSign\Sdk\WebhookVerificationReason;
@@ -212,6 +213,61 @@ final class WebhookTest extends TestCase
                 $name,
             );
         }
+    }
+
+    // A body the check takes, read now.
+    private static function verified(string $body): WebhookEvent
+    {
+        $key = str_repeat('k', 32);
+
+        return XipSign::verifyWebhook($body, self::signedAt(time(), $key, $body), 'whsec_' . base64_encode($key));
+    }
+
+    public function testAnEventOfARecipientsTurnNamesItsRecipientAndAnEnvelopesNamesNone(): void
+    {
+        $recipients = [];
+        foreach (Contract::load()->webhookExamples as $name => $body) {
+            $event = self::verified($body);
+            $recipients[$name] = $event->getRecipientId();
+
+            // What the SDK writes of the event holds the recipient where the body did.
+            $written = json_decode(json_encode($event, JSON_THROW_ON_ERROR), true, 512, JSON_THROW_ON_ERROR);
+            $given = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
+            self::assertSame(isset($given['data']['recipient_id']), isset($written['data']['recipient_id']), $name);
+            self::assertSame($given['data']['recipient_id'] ?? null, $written['data']['recipient_id'] ?? null, $name);
+        }
+
+        self::assertSame(
+            [
+                'envelope.completed' => null,
+                'envelope.declined' => null,
+                'envelope.expired' => null,
+                'envelope.voided' => null,
+                'recipient.approved' => '01JF8Q4ZK3M7T2V9W5X1YH0RAK',
+                'recipient.handed_off' => '01JF8Q4ZK3M7T2V9W5X1YH0RAD',
+                'recipient.signed' => '01JF8Q4ZK3M7T2V9W5X1YH0RAD',
+            ],
+            $recipients,
+        );
+    }
+
+    public function testAnEventsTypeARoleAStatusAndAMemberAddedLaterAreTaken(): void
+    {
+        $event = json_decode(self::takenBody(), true, 512, JSON_THROW_ON_ERROR);
+        $event['type'] = 'envelope.archived';
+        $event['data']['status'] = 'archived';
+        $event['data']['starred'] = true;
+        $event['data']['recipients'][0]['role'] = 'witness';
+        $event['data']['recipients'][0]['status'] = 'witnessed';
+        $event['data']['recipient_id'] = '01JF8Q4ZK3M7T2V9W5X1YH0RAD';
+
+        $read = self::verified(json_encode($event, JSON_THROW_ON_ERROR));
+
+        self::assertSame('envelope.archived', $read->getType());
+        self::assertSame('archived', $read->getData()->getStatus());
+        self::assertSame('witness', $read->getData()->getRecipients()[0]->getRole());
+        self::assertSame('witnessed', $read->getData()->getRecipients()[0]->getStatus());
+        self::assertSame('01JF8Q4ZK3M7T2V9W5X1YH0RAD', $read->getRecipientId());
     }
 
     public function testASecretThatIsNoStringOrAHeaderOfNoStringIsRefusedAsNone(): void

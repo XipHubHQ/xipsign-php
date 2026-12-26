@@ -31,7 +31,8 @@ class CreateEnvelopeFromTemplateRecipientsInner implements ModelInterface, Array
       */
     protected static $openAPITypes = [
         'name' => 'string',
-        'email' => 'string'
+        'email' => 'string',
+        'hostEmail' => 'string'
     ];
 
     /**
@@ -43,7 +44,8 @@ class CreateEnvelopeFromTemplateRecipientsInner implements ModelInterface, Array
       */
     protected static $openAPIFormats = [
         'name' => null,
-        'email' => 'email'
+        'email' => 'email',
+        'hostEmail' => 'email'
     ];
 
     /**
@@ -53,7 +55,8 @@ class CreateEnvelopeFromTemplateRecipientsInner implements ModelInterface, Array
       */
     protected static array $openAPINullables = [
         'name' => false,
-        'email' => false
+        'email' => false,
+        'hostEmail' => false
     ];
 
     /**
@@ -137,7 +140,8 @@ class CreateEnvelopeFromTemplateRecipientsInner implements ModelInterface, Array
      */
     protected static $attributeMap = [
         'name' => 'name',
-        'email' => 'email'
+        'email' => 'email',
+        'hostEmail' => 'host_email'
     ];
 
     /**
@@ -147,7 +151,8 @@ class CreateEnvelopeFromTemplateRecipientsInner implements ModelInterface, Array
      */
     protected static $setters = [
         'name' => 'setName',
-        'email' => 'setEmail'
+        'email' => 'setEmail',
+        'hostEmail' => 'setHostEmail'
     ];
 
     /**
@@ -157,7 +162,8 @@ class CreateEnvelopeFromTemplateRecipientsInner implements ModelInterface, Array
      */
     protected static $getters = [
         'name' => 'getName',
-        'email' => 'getEmail'
+        'email' => 'getEmail',
+        'hostEmail' => 'getHostEmail'
     ];
 
     /**
@@ -220,6 +226,7 @@ class CreateEnvelopeFromTemplateRecipientsInner implements ModelInterface, Array
         }
         $this->setIfExists('name', $data ?? [], null);
         $this->setIfExists('email', $data ?? [], null);
+        $this->setIfExists('hostEmail', $data ?? [], null);
     }
 
     /**
@@ -336,6 +343,30 @@ class CreateEnvelopeFromTemplateRecipientsInner implements ModelInterface, Array
     public function setEmail($email)
     {
         $this->container['email'] = $email;
+
+        return $this;
+    }
+
+    /**
+     * Gets hostEmail
+     *
+     * @return string|null
+     */
+    public function getHostEmail()
+    {
+        return $this->container['hostEmail'];
+    }
+
+    /**
+     * Sets hostEmail
+     *
+     * @param string|null $hostEmail
+     *
+     * @return self
+     */
+    public function setHostEmail($hostEmail)
+    {
+        $this->container['hostEmail'] = $hostEmail;
 
         return $this;
     }

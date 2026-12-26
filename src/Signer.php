@@ -12,9 +12,10 @@ use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
 
 /**
- * Sends each request: it names the version, adds the key where the request goes to the API, and
- * throws for every answer that isn't a success, keeping the API's own refusal and the status, and
- * nothing of any other answer. No answer of the API is a redirect, so one is thrown as a refusal.
+ * Sends each request: it names the version, adds the API key or access token where the request goes to
+ * the API, and throws for every answer that isn't a success, keeping the API's own refusal and the
+ * status, and nothing of any other answer. No answer of the API is a redirect, so one is thrown as a
+ * refusal.
  *
  * @internal
  */

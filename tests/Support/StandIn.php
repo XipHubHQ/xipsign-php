@@ -19,6 +19,9 @@ final class StandIn
     // A test key's shape, made up by repetition.
     public const KEY = 'xipsign_key_test_' . 'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1';
 
+    // A connected app's access token, made up by repetition.
+    public const TOKEN = 'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2';
+
     /** @var list<RequestInterface> */
     public array $requests = [];
 

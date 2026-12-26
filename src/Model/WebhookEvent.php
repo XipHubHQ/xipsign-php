@@ -15,6 +15,8 @@ use \XipHub\XipSign\Sdk\ObjectSerializer;
  */
 class WebhookEvent implements ModelInterface, ArrayAccess, \JsonSerializable
 {
+    use \XipHub\XipSign\Sdk\EventRecipient;
+
     public const DISCRIMINATOR = null;
 
     /**

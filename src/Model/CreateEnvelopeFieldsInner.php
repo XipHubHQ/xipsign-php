@@ -38,7 +38,9 @@ class CreateEnvelopeFieldsInner implements ModelInterface, ArrayAccess, \JsonSer
         'y' => 'int',
         'width' => 'int',
         'height' => 'int',
-        'value' => 'mixed'
+        'shownWhen' => '\XipHub\XipSign\Sdk\Model\CreateEnvelopeFieldsInnerShownWhen',
+        'value' => 'mixed',
+        'label' => 'string'
     ];
 
     /**
@@ -57,7 +59,9 @@ class CreateEnvelopeFieldsInner implements ModelInterface, ArrayAccess, \JsonSer
         'y' => 'int64',
         'width' => 'int64',
         'height' => 'int64',
-        'value' => null
+        'shownWhen' => null,
+        'value' => null,
+        'label' => null
     ];
 
     /**
@@ -74,7 +78,9 @@ class CreateEnvelopeFieldsInner implements ModelInterface, ArrayAccess, \JsonSer
         'y' => false,
         'width' => false,
         'height' => false,
-        'value' => true
+        'shownWhen' => false,
+        'value' => true,
+        'label' => false
     ];
 
     /**
@@ -165,7 +171,9 @@ class CreateEnvelopeFieldsInner implements ModelInterface, ArrayAccess, \JsonSer
         'y' => 'y',
         'width' => 'width',
         'height' => 'height',
-        'value' => 'value'
+        'shownWhen' => 'shown_when',
+        'value' => 'value',
+        'label' => 'label'
     ];
 
     /**
@@ -182,7 +190,9 @@ class CreateEnvelopeFieldsInner implements ModelInterface, ArrayAccess, \JsonSer
         'y' => 'setY',
         'width' => 'setWidth',
         'height' => 'setHeight',
-        'value' => 'setValue'
+        'shownWhen' => 'setShownWhen',
+        'value' => 'setValue',
+        'label' => 'setLabel'
     ];
 
     /**
@@ -199,7 +209,9 @@ class CreateEnvelopeFieldsInner implements ModelInterface, ArrayAccess, \JsonSer
         'y' => 'getY',
         'width' => 'getWidth',
         'height' => 'getHeight',
-        'value' => 'getValue'
+        'shownWhen' => 'getShownWhen',
+        'value' => 'getValue',
+        'label' => 'getLabel'
     ];
 
     /**
@@ -249,6 +261,7 @@ class CreateEnvelopeFieldsInner implements ModelInterface, ArrayAccess, \JsonSer
     public const KIND_NAME = 'name';
     public const KIND_TEXT = 'text';
     public const KIND_CHECKBOX = 'checkbox';
+    public const KIND_ATTACHMENT = 'attachment';
 
     /**
      * Gets allowable values of the enum
@@ -264,6 +277,7 @@ class CreateEnvelopeFieldsInner implements ModelInterface, ArrayAccess, \JsonSer
             self::KIND_NAME,
             self::KIND_TEXT,
             self::KIND_CHECKBOX,
+            self::KIND_ATTACHMENT,
         ];
     }
 
@@ -291,7 +305,9 @@ class CreateEnvelopeFieldsInner implements ModelInterface, ArrayAccess, \JsonSer
         $this->setIfExists('y', $data ?? [], null);
         $this->setIfExists('width', $data ?? [], null);
         $this->setIfExists('height', $data ?? [], null);
+        $this->setIfExists('shownWhen', $data ?? [], null);
         $this->setIfExists('value', $data ?? [], null);
+        $this->setIfExists('label', $data ?? [], null);
     }
 
     /**
@@ -576,6 +592,30 @@ class CreateEnvelopeFieldsInner implements ModelInterface, ArrayAccess, \JsonSer
     }
 
     /**
+     * Gets shownWhen
+     *
+     * @return \XipHub\XipSign\Sdk\Model\CreateEnvelopeFieldsInnerShownWhen|null
+     */
+    public function getShownWhen()
+    {
+        return $this->container['shownWhen'];
+    }
+
+    /**
+     * Sets shownWhen
+     *
+     * @param \XipHub\XipSign\Sdk\Model\CreateEnvelopeFieldsInnerShownWhen|null $shownWhen
+     *
+     * @return self
+     */
+    public function setShownWhen($shownWhen)
+    {
+        $this->container['shownWhen'] = $shownWhen;
+
+        return $this;
+    }
+
+    /**
      * Gets value
      *
      * @return mixed|null
@@ -605,6 +645,30 @@ class CreateEnvelopeFieldsInner implements ModelInterface, ArrayAccess, \JsonSer
             }
         }
         $this->container['value'] = $value;
+
+        return $this;
+    }
+
+    /**
+     * Gets label
+     *
+     * @return string|null
+     */
+    public function getLabel()
+    {
+        return $this->container['label'];
+    }
+
+    /**
+     * Sets label
+     *
+     * @param string|null $label
+     *
+     * @return self
+     */
+    public function setLabel($label)
+    {
+        $this->container['label'] = $label;
 
         return $this;
     }

@@ -221,13 +221,14 @@ class DraftCreated implements ModelInterface, ArrayAccess, \JsonSerializable
      * @param mixed[]|null $data Associated array of property values
      *                      initializing the model
      */
-    public function __construct(?array $data = null)
+    public function __construct(#[\SensitiveParameter] ?array $data = null)
     {
         foreach (array_keys($data ?? []) as $name) {
             self::member($name);
         }
         $this->setIfExists('id', $data ?? [], null);
         $this->setIfExists('prepareUrl', $data ?? [], null);
+        $this->container['prepareUrl'] = \XipHub\XipSign\Sdk\Credential::of($this->container['prepareUrl']);
         $this->setIfExists('expiresAt', $data ?? [], null);
     }
 
@@ -335,7 +336,7 @@ class DraftCreated implements ModelInterface, ArrayAccess, \JsonSerializable
      */
     public function getPrepareUrl()
     {
-        return $this->container['prepareUrl'];
+        return $this->container['prepareUrl']?->value();
     }
 
     /**
@@ -345,7 +346,7 @@ class DraftCreated implements ModelInterface, ArrayAccess, \JsonSerializable
      *
      * @return self
      */
-    public function setPrepareUrl($prepareUrl)
+    public function setPrepareUrl(#[\SensitiveParameter] $prepareUrl)
     {
         if (is_null($prepareUrl)) {
             array_push($this->openAPINullablesSetToNull, 'prepareUrl');
@@ -357,7 +358,7 @@ class DraftCreated implements ModelInterface, ArrayAccess, \JsonSerializable
                 $this->setOpenAPINullablesSetToNull($nullablesSetToNull);
             }
         }
-        $this->container['prepareUrl'] = $prepareUrl;
+        $this->container['prepareUrl'] = \XipHub\XipSign\Sdk\Credential::of($prepareUrl);
 
         return $this;
     }
@@ -406,6 +407,12 @@ class DraftCreated implements ModelInterface, ArrayAccess, \JsonSerializable
     public function &offsetGet(mixed $offset)
     {
         self::member($offset);
+        // A credential is held wrapped: what this answers is a copy, which a write doesn't reach.
+        if ($offset === 'prepareUrl') {
+            $shown = $this->container['prepareUrl']?->value();
+
+            return $shown;
+        }
 
         return $this->container[$offset];
     }
@@ -416,7 +423,7 @@ class DraftCreated implements ModelInterface, ArrayAccess, \JsonSerializable
      * @param string $offset
      * @param mixed  $value  Value to be set
      */
-    public function offsetSet($offset, $value): void
+    public function offsetSet($offset, #[\SensitiveParameter] $value): void
     {
         self::member($offset);
         $this->{static::setters()[$offset]}($value);
@@ -441,6 +448,7 @@ class DraftCreated implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Gets a member by its name, as its offset does: by reference, so that a write into it lands in
      * the model.
+     * A credential is the exception: what is answered is a copy, so set it by its name or its setter.
      */
     public function &__get(string $name): mixed
     {
@@ -450,7 +458,7 @@ class DraftCreated implements ModelInterface, ArrayAccess, \JsonSerializable
     /**
      * Sets a member by its name, as its offset does.
      */
-    public function __set(string $name, mixed $value): void
+    public function __set(string $name, #[\SensitiveParameter] mixed $value): void
     {
         $this->offsetSet($name, $value);
     }
